@@ -92,8 +92,10 @@ test('user can create a private project and observe a newly ingested trace', asy
   await project.getByRole('button', { name: 'Create project' }).click();
   await expect(page.getByRole('link', { name: 'Private observability test', exact: true }).first()).toBeVisible();
   await page.getByRole('link', { name: 'API keys', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Name' }).fill('Playwright integration');
-  await page.getByRole('button', { name: 'Create key' }).click();
+  await expect(page.getByRole('heading', { name: 'API keys', exact: true })).toBeVisible();
+  const keyForm = page.locator('form').filter({ has: page.getByRole('heading', { name: 'New key', exact: true }) });
+  await keyForm.getByRole('textbox', { name: 'Name', exact: true }).fill('Playwright integration');
+  await keyForm.getByRole('button', { name: 'Create key', exact: true }).click();
   const secret = page.locator('.issued-key code');
   await expect(secret).toHaveText(/\S+/);
   const token = await secret.innerText();

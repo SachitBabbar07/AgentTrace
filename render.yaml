@@ -3,6 +3,7 @@ services:
     name: agenttrace
     runtime: docker
     plan: free
+    autoDeployTrigger: checksPass
     healthCheckPath: /readyz
     dockerfilePath: ./Dockerfile
     envVars:

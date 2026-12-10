@@ -1,0 +1,32 @@
+# Disposable portfolio deployment. Render's free PostgreSQL expires after 30 days.
+services:
+  - type: web
+    name: agenttrace
+    runtime: docker
+    plan: free
+    region: singapore
+    autoDeployTrigger: checksPass
+    healthCheckPath: /readyz
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: agenttrace-preview-db
+          property: connectionString
+      - key: AGENTTRACE_DEMO
+        value: '1'
+      - key: AGENTTRACE_ALLOW_REGISTRATION
+        value: '0'
+      - key: AGENTTRACE_SECURE_COOKIES
+        value: '1'
+      - key: AGENTTRACE_TRACE_RETENTION_DAYS
+        value: '30'
+
+databases:
+  - name: agenttrace-preview-db
+    plan: free
+    region: singapore
+    postgresMajorVersion: '17'
+    databaseName: agenttrace
+    user: agenttrace
+    ipAllowList: []

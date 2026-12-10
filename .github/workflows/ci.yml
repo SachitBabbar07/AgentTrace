@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -28,7 +29,7 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked --python 3.12
-      - run: uv run --locked ruff check apps/api tests benchmarks migrations examples packages/python-sdk
+      - run: uv run --locked ruff check apps/api tests benchmarks infrastructure migrations examples packages/python-sdk
       - run: uv run --locked pytest --cov=agenttrace_api --cov-report=term-missing
       - run: uv run --locked python tests/intelligence/evaluate_benchmark.py
       - name: PostgreSQL migrations and end-to-end API checks
@@ -89,16 +90,36 @@ jobs:
         run: cat /tmp/agenttrace.log
 
   container:
-    needs: [backend, web, browser]
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - run: docker build --tag agenttrace:ci .
-      - name: Smoke test the non-root image
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - name: Configure an isolated Compose stack
         run: |
-          docker run --detach --rm --name agenttrace-ci --publish 127.0.0.1:8000:8000 agenttrace:ci
-          curl --fail --retry 20 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/readyz
-          curl --fail http://127.0.0.1:8000/api/projects/demo/overview
-          curl --fail http://127.0.0.1:8000/
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          echo "AGENTTRACE_LOCAL_DB_PASSWORD=$password" >> "$GITHUB_ENV"
+          docker compose version
+      - name: Build and start PostgreSQL and the non-root web service
+        run: |
+          docker compose up --build --detach --wait --wait-timeout 180
+          test "$(docker compose exec -T platform id -u)" = '10001'
+          docker compose exec -T platform alembic check
+      - name: Verify SDK persistence through database outage and stack restart
+        run: |
+          base='http://127.0.0.1:8000'
+          state="$RUNNER_TEMP/agenttrace-smoke-state.json"
+          uv run --locked python infrastructure/smoke.py --url "$base" --record-state "$state"
+          docker compose stop database
+          curl --fail --max-time 10 "$base/healthz"
+          test "$(curl --silent --show-error --max-time 10 -o /dev/null -w '%{http_code}' "$base/readyz")" = '503'
+          docker compose stop platform
+          docker compose up --detach --wait --wait-timeout 180
+          uv run --locked python infrastructure/smoke.py --url "$base" --restore-state "$state"
+          rm -f "$state"
       - if: always()
-        run: docker logs agenttrace-ci
+        run: |
+          docker compose logs --tail 100
+          docker compose down --volumes
