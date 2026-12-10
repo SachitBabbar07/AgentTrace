@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: agenttrace
+    runtime: docker
+    plan: free
+    healthCheckPath: /readyz
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: AGENTTRACE_DEMO
+        value: '1'
+      - key: AGENTTRACE_ALLOW_REGISTRATION
+        value: '0'
+      - key: AGENTTRACE_SECURE_COOKIES
+        value: '1'
+      - key: AGENTTRACE_TRACE_RETENTION_DAYS
+        value: '30'

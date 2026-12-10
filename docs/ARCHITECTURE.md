@@ -60,3 +60,46 @@ Intelligence endpoints are mounted below `/api/projects/{project_id}`. The share
 - Report missing usage and price data as unknown. Measure percentile latency from durations of complete traces and never add overlapping span durations.
 - Avoid retaining model payloads by default in the SDK. Server-side masking is defense in depth. Demo cannot expose any private workspace or spend model credits.
 - Benchmark actual API requests and disclose the storage backend, client concurrency, dataset size and machine.
+
+## Persistence and lifecycle
+
+```mermaid
+erDiagram
+    USER ||--o{ LOGIN_SESSION : holds
+    USER ||--o{ MEMBERSHIP : has
+    WORKSPACE ||--o{ MEMBERSHIP : grants
+    WORKSPACE ||--o{ PROJECT : contains
+    PROJECT ||--o{ API_KEY : issues
+    PROJECT ||--o{ EVENT_RECEIPT : scopes
+    PROJECT ||--o{ TRACE : records
+    TRACE ||--o{ SPAN : groups
+    PROJECT ||--o{ DATASET : owns
+    DATASET ||--o{ DATASET_VERSION : snapshots
+    PROJECT ||--o{ PROMPT : owns
+    PROMPT ||--o{ PROMPT_VERSION : snapshots
+    DATASET_VERSION ||--o{ EXPERIMENT : pins
+    PROMPT_VERSION o|--o{ EXPERIMENT : may_pin
+    EXPERIMENT ||--o{ EXPERIMENT_RESULT : records
+    PROJECT ||--o{ EVALUATION : owns
+```
+
+```mermaid
+sequenceDiagram
+    participant App as Instrumented function
+    participant SDK as Background SDK delivery
+    participant API as Scoped API
+    participant DB as SQL database
+    App->>SDK: Close span and enqueue event
+    SDK->>API: Send bounded batch with bearer key
+    API->>DB: Verify key, expiry and project
+    API->>DB: Insert event receipts and upsert traces and spans
+    DB-->>API: Commit in one transaction
+    API-->>SDK: Accepted and duplicate counts
+    Note over SDK,API: Network failure can retry with the same event IDs
+```
+
+Browser sign-in verifies the Argon2id password and stores the digest of an expiring random credential. The browser sends its cookie and the server queries the session and membership for each private project route. Logout deletes the session digest. Password changes revoke other sessions and serialize against in-flight sign-ins.
+
+An experiment pins immutable dataset and optional prompt snapshots. The worker takes a lease, stores progress per input, and preserves successful rows when retrying failures. The browser polls the result while it is queued or running. External providers are selected from approved server configuration and require consent. [Evaluation methodology](EVALUATION.md)
+
+Point-in-time analytics use the earliest known root start, or the first recorded span for a partial trace. The API reads the matching trace window, computes elapsed durations from root boundaries, and never sums overlapping children. A project-specific upper bound limits read amplification. Browser polling gives near-real-time updates. [Limits](KNOWN_LIMITATIONS.md) · [Benchmark](../benchmarks/RESULTS.md)

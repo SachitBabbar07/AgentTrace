@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: agenttrace
+          POSTGRES_PASSWORD: ci-local-only
+          POSTGRES_DB: agenttrace
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U agenttrace -d agenttrace"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --locked --python 3.12
+      - run: uv run --locked ruff check apps/api tests benchmarks migrations examples packages/python-sdk
+      - run: uv run --locked pytest --cov=agenttrace_api --cov-report=term-missing
+      - run: uv run --locked python tests/intelligence/evaluate_benchmark.py
+      - name: PostgreSQL migrations and end-to-end API checks
+        env:
+          AGENTTRACE_DATABASE_URL: postgresql+psycopg://agenttrace@127.0.0.1:5432/agenttrace
+          AGENTTRACE_TEST_DATABASE_URL: postgresql+psycopg://agenttrace@127.0.0.1:5432/agenttrace
+          PGPASSWORD: ci-local-only
+        run: |
+          uv run --locked alembic upgrade head
+          uv run --locked alembic check
+          uv run --locked pytest tests/test_flow.py
+      - run: uv export --locked --no-dev --no-emit-project --output-file .audit-requirements.txt
+      - run: uvx pip-audit --requirement .audit-requirements.txt --no-deps --disable-pip
+      - name: SDK lint, tests and distribution
+        run: |
+          uv sync --locked --project packages/python-sdk --python 3.12
+          uv run --locked --project packages/python-sdk python -m pytest packages/python-sdk/tests examples/tests
+          uv build --project packages/python-sdk --package agenttrace-sdk
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=high
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --python 3.12
+      - run: npm --prefix apps/web ci
+      - run: npm --prefix apps/web run build
+      - name: Install the Playwright browser
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+      - name: Browser smoke tests
+        run: |
+          uv run --locked uvicorn agenttrace_api.main:app --host 127.0.0.1 --no-access-log > /tmp/agenttrace.log 2>&1 &
+          curl --fail --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:8000/readyz
+          npm --prefix apps/web run test:e2e
+      - if: failure()
+        run: cat /tmp/agenttrace.log
+
+  container:
+    needs: [backend, web, browser]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --tag agenttrace:ci .
+      - name: Smoke test the non-root image
+        run: |
+          docker run --detach --rm --name agenttrace-ci --publish 127.0.0.1:8000:8000 agenttrace:ci
+          curl --fail --retry 20 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/readyz
+          curl --fail http://127.0.0.1:8000/api/projects/demo/overview
+          curl --fail http://127.0.0.1:8000/
+      - if: always()
+        run: docker logs agenttrace-ci

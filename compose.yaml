@@ -1,0 +1,35 @@
+services:
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: agenttrace
+      POSTGRES_USER: agenttrace
+      POSTGRES_PASSWORD: ${AGENTTRACE_LOCAL_DB_PASSWORD:?Set AGENTTRACE_LOCAL_DB_PASSWORD for local Compose}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U agenttrace -d agenttrace']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  platform:
+    build: .
+    environment:
+      PGHOST: database
+      PGDATABASE: agenttrace
+      PGUSER: agenttrace
+      PGPASSWORD: ${AGENTTRACE_LOCAL_DB_PASSWORD:?Set AGENTTRACE_LOCAL_DB_PASSWORD for local Compose}
+      AGENTTRACE_DATABASE_URL: postgresql+psycopg://
+      AGENTTRACE_DEMO: '1'
+      AGENTTRACE_SECURE_COOKIES: '0'
+    depends_on:
+      database:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:8000:8000'
+    restart: unless-stopped
+
+volumes:
+  database:
