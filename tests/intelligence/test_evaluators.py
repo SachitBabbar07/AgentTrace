@@ -27,6 +27,83 @@ def test_groundedness_without_evidence_has_no_score():
     assert result["score"] is None
 
 
+@pytest.mark.parametrize(
+    "claim,excerpt,status",
+    [
+        ("Delivery for Plus members costs nothing.", "Plus members receive free delivery.", "supported"),
+        ("Requests are accepted on weekdays.", "We accept requests Monday through Friday.", "supported"),
+        (
+            "Two reviewers must approve a release.",
+            "A release requires two approvals from reviewers.",
+            "supported",
+        ),
+        ("The queue stores user passwords.", "The queue does not store user passwords.", "contradicted"),
+        (
+            "Twelve guests are permitted per meeting.",
+            "No more than eight guests may attend a meeting.",
+            "contradicted",
+        ),
+        (
+            "Requests are accepted on weekends.",
+            "We only accept requests Monday through Friday.",
+            "contradicted",
+        ),
+        (
+            "Requests are accepted on weekends.",
+            "We accept requests Monday through Friday.",
+            "unverified",
+        ),
+        ("Delivery for members costs nothing.", "Platinum members receive free delivery.", "unverified"),
+        (
+            "Two reviewers must approve a release.",
+            "A release requires three approvals from maintainers.",
+            "unverified",
+        ),
+        (
+            "Twelve guests are permitted per meeting.",
+            "No more than eight visitors may attend a meeting.",
+            "unverified",
+        ),
+        ("Guests are only admitted on Sundays.", "Guests are admitted on Sundays.", "unverified"),
+    ],
+)
+def test_groundedness_resolves_equivalent_policy_frames_without_broadening_scope(claim, excerpt, status):
+    result = evaluate(EvaluationInput(metric="groundedness", output=claim, context=[excerpt]))
+    assert result["claims"] == [
+        {"claim": claim, "status": status, "evidence": None if status == "unverified" else excerpt}
+    ]
+
+
+def test_groundedness_retains_original_evidence_when_new_matches_conflict():
+    result = evaluate(
+        EvaluationInput(
+            metric="groundedness",
+            output="Requests are accepted on weekends.",
+            context=[
+                "We accept requests on weekends.",
+                "We only accept requests Monday through Friday.",
+            ],
+        )
+    )
+    assert result["status"] == "insufficient_evidence"
+    assert result["score"] is None
+    evidence = result["claims"][0]["evidence"]
+    assert evidence and "We accept requests on weekends." in evidence
+    assert "We only accept requests Monday through Friday." in evidence
+
+
+def test_groundedness_legacy_version_keeps_original_abstention():
+    request = EvaluationInput(
+        metric="groundedness",
+        output="Delivery for Plus members costs nothing.",
+        context=["Plus members receive free delivery."],
+    )
+    result = evaluate(request, version="1.0.0")
+    assert result["version"] == "1.0.0"
+    assert result["claims"][0]["status"] == "unverified"
+    assert evaluate(request)["claims"][0]["status"] == "supported"
+
+
 def test_schema_does_not_resolve_external_references():
     result = evaluate(
         EvaluationInput(metric="json_schema", output="{}", schema={"$ref": "urn:test:external"})

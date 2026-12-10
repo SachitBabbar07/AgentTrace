@@ -7,7 +7,7 @@ from sqlalchemy import func, select, update
 
 from ..access import DB, timestamp
 from .catalog import ReadProject, WriteProject, dataset_version, prompt_version, scoped_record
-from .evaluators import VERSION, text_of
+from .evaluators import SUPPORTED_VERSIONS, VERSION, text_of
 from .models import Dataset, Experiment, ExperimentResult, Prompt
 from .providers import external_allowed, provider_catalog
 from .schemas import ExperimentInput, Variant
@@ -163,7 +163,7 @@ def retry_experiment(project: WriteProject, experiment_id: str, db: DB):
         [Variant(provider=config["provider"], model=config["model"])],
         config["send_to_provider"],
     )
-    if record.evaluator_version != VERSION:
+    if record.evaluator_version not in SUPPORTED_VERSIONS:
         raise HTTPException(409, "Create a new run for the current evaluator version.")
     successful = sum(row["status"] != "failed" for row in experiment_rows(db, record.id))
     affected = db.execute(

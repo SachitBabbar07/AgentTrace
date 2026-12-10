@@ -6,10 +6,13 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 from referencing import Registry
 
+from .grounding import compare_policies, opposite_statement, policy_fact
 from .providers import generate
 from .schemas import EvaluationInput, Variant
 
-VERSION = "1.0.0"
+LEGACY_VERSION = "1.0.0"
+VERSION = "1.1.0"
+SUPPORTED_VERSIONS = frozenset({LEGACY_VERSION, VERSION})
 _WORDS = re.compile(r"[\w]+(?:['’][\w]+)?", flags=re.UNICODE)
 _CLAUSES = re.compile(r"(?<=[.!?])\s+|\n+")
 _NUMBER = re.compile(r"\b\d+(?:[.,]\d+)?(?:\s*(?:am|pm|%))?(?=\W|$)", re.I)
@@ -70,13 +73,30 @@ def relationship(claim: str, excerpt: str) -> str | None:
     return None
 
 
-def assessment(output: str, context: list[str]) -> list[dict[str, Any]]:
+def assessment(output: str, context: list[str], *, version: str = VERSION) -> list[dict[str, Any]]:
     excerpts = [part for block in context for part in clauses(block, 20)][:120]
+    claims = clauses(output, 24)
+    enhanced = version != LEGACY_VERSION
+    facts = {}
+    if enhanced:
+        for part in dict.fromkeys(claims + excerpts):
+            statement = normalized(part)
+            facts[part] = (statement, policy_fact(statement), opposite_statement(statement))
     results = []
-    for claim in clauses(output, 24):
+    for claim in claims:
         matches = {}
         for excerpt in excerpts:
-            status = relationship(claim, excerpt)
+            if enhanced:
+                statement, policy, opposite = facts[claim]
+                evidence, evidence_policy, evidence_opposite = facts[excerpt]
+                if policy and evidence_policy:
+                    status = compare_policies(policy, evidence_policy)
+                elif opposite == evidence or evidence_opposite == statement:
+                    status = "contradicted"
+                else:
+                    status = relationship(claim, excerpt)
+            else:
+                status = relationship(claim, excerpt)
             if status:
                 matches.setdefault(status, excerpt)
         if len(matches) == 1:
@@ -194,7 +214,13 @@ def judge_result(request: EvaluationInput, output: str):
     )
 
 
-def evaluate(request: EvaluationInput):
+def evaluate(request: EvaluationInput, *, version: str = VERSION):
+    if version not in SUPPORTED_VERSIONS:
+        raise ValueError("Evaluator version unavailable.")
+    return _evaluate(request, version=version) | {"version": version}
+
+
+def _evaluate(request: EvaluationInput, *, version: str):
     output = request.output or ""
     reference = request.reference or ""
 
@@ -207,7 +233,7 @@ def evaluate(request: EvaluationInput):
     if not output.strip():
         return insufficient("No candidate output is available.")
     if request.metric == "groundedness":
-        claims = assessment(output, request.context)
+        claims = assessment(output, request.context, version=version)
         if not any(part.strip() for part in request.context):
             return insufficient(
                 "No reference context was provided. These claims could not be verified.", claims=claims

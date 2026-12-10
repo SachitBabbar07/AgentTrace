@@ -1,5 +1,6 @@
 from agenttrace_api.access import require_project, require_project_write
 from agenttrace_api.db import open_database, open_session_factory
+from agenttrace_api.intelligence.models import Experiment
 from agenttrace_api.intelligence.routes import router
 from agenttrace_api.intelligence.worker import work_once
 from agenttrace_api.models import Base, Project, Span, TraceRecord, Workspace
@@ -105,6 +106,49 @@ def test_experiment_replays_pinned_dataset_and_exports_safely(tmp_path):
         1,
     )
     assert "'=Warranty" in client.get(f"{uri}/experiments/{job['id']}/export").text
+
+
+def test_retry_uses_the_original_evaluator_version(tmp_path, monkeypatch):
+    client, factory = client_and_db(tmp_path)
+    uri = "/api/projects/one"
+    dataset = client.post(
+        f"{uri}/datasets",
+        json={
+            "name": "Acceptance policy",
+            "items": [
+                {"input": "When can I submit a request?", "context": ["We accept requests on weekends."]}
+            ],
+        },
+    ).json()
+    payload = {"name": "Versioned policy run", "dataset_id": dataset["id"], "metric": "groundedness"}
+    current = client.post(f"{uri}/experiments", json=payload).json()
+    prior = client.post(f"{uri}/experiments", json=payload).json()
+    with factory() as db:
+        historical = db.get(Experiment, prior["id"])
+        historical.status = "failed"
+        historical.evaluator_version = "1.0.0"
+        db.commit()
+    monkeypatch.setattr(
+        "agenttrace_api.intelligence.worker.generate",
+        lambda *_args, **_kwargs: {
+            "status": "completed",
+            "output": "Requests are accepted on weekends.",
+            "error": None,
+            "provider": "local",
+            "model": "reference-extract",
+            "latency_ms": 0,
+            "input_tokens": None,
+            "output_tokens": None,
+            "cost_usd": 0,
+        },
+    )
+    assert client.post(f"{uri}/experiments/{prior['id']}/retry").status_code == 202
+    assert work_once(factory) and work_once(factory)
+    current_result = client.get(f"{uri}/experiments/{current['id']}").json()
+    prior_result = client.get(f"{uri}/experiments/{prior['id']}").json()
+    assert current_result["results"][0]["claims"][0]["status"] == "supported"
+    assert prior_result["evaluator_version"] == "1.0.0"
+    assert prior_result["results"][0]["claims"][0]["status"] == "unverified"
 
 
 def test_demo_preview_has_no_writes_and_never_calls_a_provider(tmp_path):

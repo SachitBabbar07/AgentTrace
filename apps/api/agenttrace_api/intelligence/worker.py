@@ -7,7 +7,7 @@ from time import monotonic, time
 from sqlalchemy import distinct, select, update
 
 from .catalog import render_template
-from .evaluators import VERSION, evaluate, text_of
+from .evaluators import SUPPORTED_VERSIONS, VERSION, evaluate, text_of
 from .models import AlertRule, DatasetVersion, Experiment, ExperimentResult, PromptVersion, new_id
 from .providers import external_allowed, generate
 from .schemas import EvaluationInput, Variant
@@ -16,7 +16,9 @@ _LOG = logging.getLogger(__name__)
 _LEASE_SECONDS = 120
 
 
-def run_case(project_id: str, row: dict, config: dict, template: str | None) -> dict:
+def run_case(
+    project_id: str, row: dict, config: dict, template: str | None, *, version: str = VERSION
+) -> dict:
     input_text = text_of(row["input"])[:12_000]
     context = row["context"]
     prompt = input_text
@@ -50,7 +52,8 @@ def run_case(project_id: str, row: dict, config: dict, template: str | None) -> 
             output=generation["output"],
             reference=text_of(row["expected_output"])[:12_000],
             context=context,
-        )
+        ),
+        version=version,
     )
     return {
         **result,
@@ -97,7 +100,8 @@ def claim_next(session_factory):
 def process(session_factory, identifier, lease, stop_event=None):
     with session_factory() as db:
         record = db.get(Experiment, identifier)
-        if record.evaluator_version != VERSION:
+        version = record.evaluator_version
+        if version not in SUPPORTED_VERSIONS:
             raise ValueError("Evaluator version unavailable.")
         items = db.get(DatasetVersion, record.dataset_version_id).items
         snapshot = db.get(PromptVersion, record.prompt_version_id) if record.prompt_version_id else None
@@ -128,7 +132,7 @@ def process(session_factory, identifier, lease, stop_event=None):
             )
         if not live:
             return
-        result = run_case(project_id, item, config, template)
+        result = run_case(project_id, item, config, template, version=version)
         with session_factory() as db:
             affected = db.execute(
                 update(Experiment)
