@@ -1,0 +1,7 @@
+[
+  {"id":"returns","text":"Customers can return unused items within 30 calendar days after delivery. A submitted return requires the order number and the original packaging."},
+  {"id":"shipping","text":"Standard US shipping takes five business days from dispatch. Rural addresses can require an additional two business days."},
+  {"id":"refunds","text":"Refunds are issued to the original payment method within 10 business days after the returned item is inspected. Store credit can be applied immediately upon inspection."},
+  {"id":"warranty","text":"All hardware purchases include a two-year limited warranty against manufacturing defects. Accidental damage and normal wear are excluded."},
+  {"id":"accessibility","text":"Customers can request large-print manuals through the accessibility team. The team acknowledges new requests within two business days."}
+]
