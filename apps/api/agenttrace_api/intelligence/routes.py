@@ -1,8 +1,11 @@
+import json
 from time import time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from ..access import DB, RateLimiter, optional_user, require_project_write, timestamp
 from ..models import Span, TraceRecord, User
@@ -10,7 +13,7 @@ from . import catalog, experiments, monitoring
 from .catalog import ReadProject, WriteProject
 from .evaluators import evaluate, text_of
 from .models import Evaluation, PlaygroundRun, Prompt, PromptVersion, new_id
-from .providers import external_allowed, generate, provider_catalog
+from .providers import external_allowed, generate, generation_events, provider_catalog
 from .schemas import EvaluationInput, PlaygroundInput, Variant
 
 router = APIRouter(prefix="/api/projects/{project_id}", tags=["intelligence"])
@@ -195,28 +198,14 @@ def list_playground(project: ReadProject, db: DB):
     return [playground_summary(record) for record in records]
 
 
-@router.post("/playground/runs")
-def run_playground(
-    project: ReadProject,
-    form: PlaygroundInput,
-    request: Request,
-    db: DB,
-    user: Annotated[User | None, Depends(optional_user)],
-):
+def authorize_playground(project, form, request, db, user):
     if not project.is_demo:
         require_project_write(project, db, user)
     operation_limit(request, project.id, "playground", max_project=10)
     experiments.validate_variants(project.id, form.variants, form.send_to_provider)
-    results = [
-        generate(
-            variant,
-            form.prompt,
-            system_prompt=form.system_prompt,
-            temperature=form.temperature,
-            send_to_provider=form.send_to_provider,
-        )
-        for variant in form.variants
-    ]
+
+
+def finish_playground(project_id, is_demo, form, results, db):
     if form.evaluation_metric:
         for result in results:
             if result["status"] == "completed":
@@ -230,12 +219,85 @@ def run_playground(
                 )
     record = PlaygroundRun(
         id=new_id(),
-        project_id=project.id,
+        project_id=project_id,
         configuration=form.model_dump(),
         results=results,
         created_at=time(),
     )
-    if not project.is_demo:
+    if not is_demo:
         db.add(record)
         db.commit()
     return playground_summary(record)
+
+
+@router.post("/playground/runs")
+def run_playground(
+    project: ReadProject,
+    form: PlaygroundInput,
+    request: Request,
+    db: DB,
+    user: Annotated[User | None, Depends(optional_user)],
+):
+    authorize_playground(project, form, request, db, user)
+    results = [
+        generate(
+            variant,
+            form.prompt,
+            system_prompt=form.system_prompt,
+            temperature=form.temperature,
+            send_to_provider=form.send_to_provider,
+        )
+        for variant in form.variants
+    ]
+    return finish_playground(project.id, project.is_demo, form, results, db)
+
+
+def ndjson(event):
+    return json.dumps(event, separators=(",", ":")) + "\n"
+
+
+@router.post(
+    "/playground/runs/stream",
+    response_class=StreamingResponse,
+    responses={
+        200: {"content": {"application/x-ndjson": {}}},
+    },
+)
+def stream_playground(
+    project: ReadProject,
+    form: PlaygroundInput,
+    request: Request,
+    db: DB,
+    user: Annotated[User | None, Depends(optional_user)],
+):
+    authorize_playground(project, form, request, db, user)
+    project_id, is_demo = project.id, project.is_demo
+    session_factory = request.app.state.session_factory
+    db.close()
+
+    def events():
+        results = []
+        for index, variant in enumerate(form.variants):
+            for kind, value in generation_events(
+                variant,
+                form.prompt,
+                system_prompt=form.system_prompt,
+                temperature=form.temperature,
+                send_to_provider=form.send_to_provider,
+                stream=True,
+            ):
+                if kind == "delta":
+                    yield ndjson({"type": "delta", "index": index, "text": value})
+                else:
+                    results.append(value)
+        try:
+            with session_factory() as db:
+                run = finish_playground(project_id, is_demo, form, results, db)
+        except SQLAlchemyError:
+            yield ndjson({"type": "error", "message": "The completed run could not be saved."})
+            return
+        yield ndjson({"type": "complete", "run": run})
+
+    return StreamingResponse(
+        events(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"}
+    )
