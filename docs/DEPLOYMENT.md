@@ -1,6 +1,6 @@
 # Deploy and operate AgentTrace
 
-The production image builds the frontend and runs a non-root FastAPI process. Its entry point applies Alembic migrations before serving. It runs a database-backed experiment and alert worker within the single API process. For the portfolio deployment use one instance with a persistent PostgreSQL database and a TLS-terminating host.
+The public release runs a single non-root FastAPI container on Render, terminates HTTPS at Render, and stores state in separate Supabase PostgreSQL. The container builds the React frontend, applies Alembic migrations before serving, and runs the database-backed experiment and alerts worker. [Live workspace](https://agenttrace-dj33.onrender.com/) · [API reference](https://agenttrace-dj33.onrender.com/api/docs)
 
 ## Local Compose
 
@@ -11,18 +11,18 @@ $env:AGENTTRACE_LOCAL_DB_PASSWORD = Read-Host 'Local PostgreSQL password' -MaskI
 docker compose up --build
 ```
 
-Compose exposes AgentTrace on loopback at [port 8000](http://127.0.0.1:8000). The database stays on the internal network and its named volume survives service restarts. Verify configured dependencies with `docker compose ps` and `docker compose logs platform`. The repository was validated against a standalone PostgreSQL 17.12 server. The Compose image and startup still require a Docker host execution.
+Compose exposes AgentTrace on loopback at [port 8000](http://127.0.0.1:8000). The database stays on the internal network and uses a named volume. GitHub's Ubuntu runner built and ran both containers, checked the non-root user and schema, ingested an SDK trace, observed HTTP 503 from readiness during a database outage, and re-read the trace after restarting the stack. [Hosted workflow](https://github.com/SachitBabbar07/AgentTrace/actions/workflows/ci.yml)
 
 ## Hosted configuration
 
-The Render blueprint (`render.yaml`) describes a free Docker web service with read-only demo mode. Render’s free filesystem is ephemeral. Use an external persistent PostgreSQL instance such as Neon for data that should survive service restarts. Free compute and database plans have resource limits and may cold-start. [Render free services](https://render.com/docs/free) · [Neon plans](https://neon.com/docs/introduction/plans)
+The root Blueprint, `render.yaml`, deploys the public demo from `main` after CI passes. Render's filesystem is ephemeral. Supabase stores application state in a dedicated schema. AgentTrace uses a restricted role that owns its tables and can run migrations in that schema. The Supabase Data API is disabled for this project. The connection uses the IPv4-compatible session pooler and verifies the server certificate and hostname with the provider's CA. [Render free services](https://render.com/docs/free) · [Supabase database connections](https://supabase.com/docs/guides/database/connecting-to-postgres)
 
-1. Connect the authorized GitHub repository to Render and create the service from the blueprint. Protect the deploy branch with passing CI checks before enabling automatic deployment.
-2. Store the database URL in the Render secret `DATABASE_URL`. Use the provider’s TLS parameters such as `sslmode=require`. Grant the migration identity schema permissions and scope database access to the service account.
-3. Keep `AGENTTRACE_SECURE_COOKIES=1` behind HTTPS. Keep `AGENTTRACE_ALLOW_REGISTRATION=0` for a public demo. An authenticated private workspace needs an operator-controlled registration window or an external account lifecycle approved for the environment.
-4. Check build and migration logs and verify `/healthz`, `/readyz`, `/api/docs`, the dashboard and a trace detail over HTTPS. For a full verification instance, create a private workspace and send the SDK RAG example against its scoped key. Verify the trace and evaluation from that account, confirm rejection from another account, and revoke the temporary key.
+1. Connect a repository to Render and create a service from the root Blueprint. Keep its automatic deploy trigger on passing checks.
+2. Give the application role `USAGE` and `CREATE` on its dedicated schema and set that schema as its search path. Store the database URL in Render's `DATABASE_URL` secret. For Supabase, mount its published CA as `/etc/secrets/supabase-ca.crt` and use `sslmode=verify-full` and `sslrootcert=/etc/secrets/supabase-ca.crt`. [SSL configuration](https://supabase.com/docs/guides/platform/ssl-enforcement)
+3. Keep `AGENTTRACE_SECURE_COOKIES=1` behind HTTPS. Public registration is disabled for the portfolio demo. Private accounts can be provisioned during an operator-controlled verification window.
+4. Use `infrastructure/smoke.py` for live public smoke checks. Its private mode signs in, checks isolation, runs the SDK RAG example, saves an evaluation, and revokes the temporary API key. Its restore mode reads the same trace after a restart. Keep smoke credentials in a protected temporary file and out of the repository.
 
-The public repository push and hosting steps await an authorized GitHub target and access to hosting and PostgreSQL accounts. No public URL has been verified.
+The disposable `infrastructure/render-preview.yaml` uses the 30-day Render free database and is suitable for a short preview. The public release uses the root Blueprint and the separate Supabase database. Free compute can cold-start and Supabase can pause a free project after a week of inactivity. [Render limits](https://render.com/docs/free) · [Supabase limits](https://supabase.com/pricing)
 
 ## Operations
 

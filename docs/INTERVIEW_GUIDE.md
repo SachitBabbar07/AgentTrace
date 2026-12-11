@@ -34,7 +34,7 @@ I validated the workflow through API and SDK tests. I also ran the local RAG and
 6. **Why a modular monolith?** A single deployable service and relational store reduce local setup and operational cost. Ingest, auth, queries, and evaluators still have separate modules and contracts.
 7. **Why FastAPI and Pydantic?** Typed request validation and generated OpenAPI make a versioned telemetry contract inspectable. FastAPI dependencies place authorization and database scoping at endpoint boundaries.
 8. **Why React, TypeScript, and Vite?** The authenticated workspace needs rich client-side interactions. Vite generates static assets, TypeScript checks data contracts, and the API can serve both through one origin.
-9. **Why SQLAlchemy and PostgreSQL?** SQLAlchemy separates domain models from dialect-specific upserts. PostgreSQL supplies relational transactions, compound indexes, and concurrent writes for a hosted service.
+9. **Why SQLAlchemy and PostgreSQL?** SQLAlchemy separates domain models from dialect-specific upserts. PostgreSQL supplies relational transactions, compound indexes, and concurrent writes. The public HTTPS deployment runs a Render container with a separate managed database.
 10. **Why keep SQLite?** It supports a reproducible single-node start and test databases. Write contention, shared storage, and independent replicas are reasons to use PostgreSQL.
 
 ### SDK, ingestion, and distributed traces

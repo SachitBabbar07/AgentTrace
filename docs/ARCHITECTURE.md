@@ -6,6 +6,8 @@ AgentTrace connects evidence from an AI execution to a decision a developer can 
 
 Vite builds the React/TypeScript workspace into static assets served by FastAPI. SQLAlchemy supplies one persistence model for SQLite in local development and PostgreSQL in hosted environments. SQLite has no extra service to install and is suited to a single-node portfolio demo. PostgreSQL supports concurrent service workloads. A database-backed evaluator keeps job state near its inputs and results. The initial design uses no gateway, broker, analytical database, or object store.
 
+The [public release](https://agenttrace-dj33.onrender.com/) serves this same-origin stack from a non-root Render container and uses a separate Supabase PostgreSQL database. The application connects with full TLS peer verification through the session pooler. Alembic manages the application schema. GitHub Actions tests the Docker Compose stack and Render deploys the `main` branch after passing checks. [Deployment and recovery](DEPLOYMENT.md)
+
 ```mermaid
 flowchart LR
     App[Instrumented Python app] --> SDK[AgentTrace SDK]

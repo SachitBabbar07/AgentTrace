@@ -4,9 +4,13 @@
 
 AgentTrace is a self-hosted observability and evaluation workspace for AI applications. Instrument an application with the Python SDK or send OpenTelemetry spans. Follow a request through retrieval, model calls and tools, then use the captured evidence to explain failures and test changes.
 
+[Try the demo workspace](https://agenttrace-dj33.onrender.com/) · [Product tour](https://agenttrace-dj33.onrender.com/about) · [Live API reference](https://agenttrace-dj33.onrender.com/api/docs) · [GitHub Actions](https://github.com/SachitBabbar07/AgentTrace/actions/workflows/ci.yml)
+
+The hosted demo is open without an account and uses labelled synthetic trace data. Start with a failed trace in **Traces**, use its waterfall to inspect the failed span, and then open **Evaluations** to preview a groundedness check against supplied evidence.
+
 ![AgentTrace overview in the synthetic demonstration workspace](docs/screenshots/overview.png)
 
-[Trace inspector](docs/screenshots/trace-inspector.png) · [Mobile overview](docs/screenshots/overview-mobile.png)
+[Product landing](docs/screenshots/landing.png) · [Trace inspector](docs/screenshots/trace-inspector.png) · [Evaluation evidence](docs/screenshots/evaluation-evidence.png) · [Mobile overview](docs/screenshots/overview-mobile.png)
 
 ## Start locally
 
@@ -75,7 +79,9 @@ npm.cmd --prefix apps/web run build
 uv run --locked python tests/intelligence/evaluate_benchmark.py
 ```
 
-The HTTP benchmark recorded **900 events across 300 traces** with eight concurrent clients. In the measured local runs, SQLite sustained 355.6 events/s with p95 batch latency of 684 ms. PostgreSQL 17.12 sustained 262.6 events/s with p95 batch latency of 1,002 ms. The controlled groundedness test agreed with 24 of 30 hand-labelled synthetic cases. [HTTP methodology](benchmarks/RESULTS.md) · [Evaluator methodology and confusion matrices](docs/EVALUATION.md)
+The HTTP benchmark recorded **900 events across 300 traces** with eight concurrent clients. On the local workstation, SQLite sustained 361.9 events/s and PostgreSQL 17.12 sustained 213.5 events/s. The revised evaluator agreed with **22 of 28** held-out synthetic groundedness labels, up from 16 of 28 with evaluator v1.0.0 on the same partition. [HTTP methodology and latency](benchmarks/RESULTS.md) · [Evaluator methodology and confusion matrices](docs/EVALUATION.md)
+
+The playground streamed genuine llama.cpp and Qwen inference on a local CPU, captured usage, persisted a comparison, and completed a background experiment. Self-hosted OpenAI-compatible integration was verified live. Cloud adapter tests use controlled responses. [Provider coverage](docs/PROVIDERS.md)
 
 [Deployment and recovery](docs/DEPLOYMENT.md) covers PostgreSQL, migrations, container startup and hosted configuration. [Development status](docs/DEVELOPMENT_STATUS.md) records the verified scope and remaining limitations. [Contributing](CONTRIBUTING.md) covers local changes and review.
 
@@ -83,4 +89,4 @@ The HTTP benchmark recorded **900 events across 300 traces** with eight concurre
 
 [Demonstration guide](docs/DEMO.md) · [Interview guide](docs/INTERVIEW_GUIDE.md) · [Resume material](docs/RESUME.md)
 
-AgentTrace is distributed under the [MIT license](LICENSE).
+AgentTrace source uses the [MIT license](LICENSE). [Third-party notices](docs/THIRD_PARTY.md)
