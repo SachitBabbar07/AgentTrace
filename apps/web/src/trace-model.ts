@@ -51,6 +51,15 @@ export interface Project {
   workspace_id: string;
   environments: string[];
   is_demo: boolean;
+  role?: string;
+}
+
+export function canManageProject(project: Project) {
+  return project.role === 'owner' || project.role === 'admin';
+}
+
+export function canWriteProject(project: Project) {
+  return canManageProject(project) || project.role === 'developer';
 }
 
 export interface Workspace { id: string; name: string; role: string }

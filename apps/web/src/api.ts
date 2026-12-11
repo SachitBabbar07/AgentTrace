@@ -9,10 +9,10 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function openRequest(path: string, options: RequestInit, accept = 'application/json'): Promise<Response> {
   const headers = new Headers(options.headers);
   if (options.body) headers.set('Content-Type', 'application/json');
-  headers.set('Accept', 'application/json');
+  headers.set('Accept', accept);
   const response = await fetch('/api' + path, { ...options, headers, credentials: 'same-origin' });
   if (!response.ok) {
     const data: { detail?: unknown; error?: { message?: string } } = await response.json().catch(() => ({}));
@@ -22,12 +22,43 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
     const message = validation || (typeof data.detail === 'string' ? data.detail : data.error?.message);
     throw new ApiError(message || 'Request failed (' + response.status + ').', response.status);
   }
+  return response;
+}
+
+export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const response = await openRequest(path, options);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
 export function write<T>(path: string, data?: object, method = 'POST') {
   return request<T>(path, { method, body: data === undefined ? undefined : JSON.stringify(data) });
+}
+
+export async function stream<T>(path: string, data: object, onEvent: (event: T) => void) {
+  const mediaType = 'application/x-ndjson';
+  const response = await openRequest(path, { method: 'POST', body: JSON.stringify(data) }, mediaType);
+  if (!response.body || !response.headers.get('Content-Type')?.startsWith(mediaType)) {
+    throw new Error('The server did not return a comparison stream.');
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  function emit(line: string) {
+    if (line.trim()) onEvent(JSON.parse(line) as T);
+  }
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const lines = (buffer + value).split('\n');
+      buffer = lines.pop() ?? '';
+      lines.forEach(emit);
+    }
+    emit(buffer);
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
 }
 
 export const projectPath = (project: string, child = '', query: Query = {}) =>

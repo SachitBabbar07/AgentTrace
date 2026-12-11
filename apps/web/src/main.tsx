@@ -1,10 +1,10 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import '@fontsource-variable/inter';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
-import { ApiError, projectPath, request, useApi } from './api';
+import { projectPath, request, useApi } from './api';
 import { DatasetsPage, PromptsPage } from './catalog';
 import { ErrorMessage, Loading } from './components';
 import { AlertsPage, SecurityPage } from './operations';
@@ -14,7 +14,7 @@ import { EvaluationsPage, ExperimentsPage, PlaygroundPage } from './quality';
 import { KeysPage, ProjectSettings, WorkspacePage } from './settings';
 import { demoProject, Shell } from './shell';
 import { DetailPage, SessionsPage, TracesPage } from './traces';
-import type { Project, User } from './trace-model';
+import type { Project, User, Workspace } from './trace-model';
 import './styles.css';
 
 function storedProject() {
@@ -29,28 +29,41 @@ function rememberProject(id: string) {
   try { window.sessionStorage.setItem('agenttrace-project', id); } catch { /* The selected project remains in memory. */ }
 }
 
+const publicTitles: Record<string, string> = { '/about': 'AgentTrace · AI Observability', '/guide': 'SDK quickstart · AgentTrace', '/login': 'Sign in · AgentTrace', '/register': 'Create an account · AgentTrace' };
+
 function App() {
   const location = useLocation();
   const [projectId, setProjectId] = useState(storedProject);
   const [desired, setDesired] = useState<Project>();
   const [user, setUser] = useState<User>();
   const [checked, setChecked] = useState(false);
-  const resolved = useApi<Project>(projectPath(projectId));
+  const sessionRevision = useRef(0);
+  const resolved = useApi<Project>(checked || projectId === 'demo' ? projectPath(projectId) : undefined);
+  const workspaceAccess = useApi<Workspace[]>(user && projectId !== 'demo' ? '/workspaces' : undefined, 20_000);
   const project = desired?.id === projectId ? desired : resolved.data ?? (projectId === 'demo' ? demoProject : undefined);
 
   useEffect(() => {
-    let active = true;
-    void request<User>('/auth/me').then(result => { if (active) setUser(result); }).catch(error => {
-      if (active && error instanceof ApiError && error.status === 401) {
-        setUser(undefined);
+    const controller = new AbortController();
+    const revision = sessionRevision.current;
+    const current = () => !controller.signal.aborted && revision === sessionRevision.current;
+    void request<User | null>('/auth/session', { signal: controller.signal }).then(result => {
+      if (!current()) return;
+      setUser(result ?? undefined);
+      if (!result) {
         setProjectId('demo');
         rememberProject('demo');
       }
-    }).finally(() => { if (active) setChecked(true); });
-    return () => { active = false; };
+    }).catch(() => {
+      // A transient check failure leaves the previously selected project available for retry.
+    }).finally(() => { if (current()) setChecked(true); });
+    return () => controller.abort();
   }, []);
 
-  useEffect(() => { window.scrollTo(0, 0); }, [location.pathname]);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    const title = publicTitles[location.pathname];
+    if (title) document.title = title;
+  }, [location.pathname]);
 
   function select(item: Project) {
     setDesired(item);
@@ -58,22 +71,31 @@ function App() {
     rememberProject(item.id);
   }
 
+  function updateIdentity(next?: User) {
+    sessionRevision.current += 1;
+    setUser(next);
+    setChecked(true);
+  }
+
   function signOut() {
-    setUser(undefined);
+    updateIdentity();
     select(demoProject);
   }
 
-  const isPublic = ['/about', '/guide', '/login', '/register'].includes(location.pathname);
+  const isPublic = Object.hasOwn(publicTitles, location.pathname);
   if (isPublic) return <Routes>
     <Route path="/about" element={<Landing />} />
     <Route path="/guide" element={<Guide />} />
-    <Route path="/login" element={user ? <Navigate replace to="/workspace" /> : <AuthPage key="login" setUser={setUser} />} />
-    <Route path="/register" element={user ? <Navigate replace to="/workspace" /> : <AuthPage key="register" register setUser={setUser} />} />
+    <Route path="/login" element={user ? <Navigate replace to="/workspace" /> : <AuthPage key="login" setUser={updateIdentity} />} />
+    <Route path="/register" element={user ? <Navigate replace to="/workspace" /> : <AuthPage key="register" register setUser={updateIdentity} />} />
   </Routes>;
-  const active = project ?? demoProject;
+  const active = project ? { ...project, role: workspaceAccess.data?.find(item => item.id === project.workspace_id)?.role } : demoProject;
+  const checkingAccess = project && !project.is_demo && workspaceAccess.loading;
+  const accessError = project && !project.is_demo && !workspaceAccess.data && workspaceAccess.error;
   return <Shell project={active} user={user} select={select}>
     {!project && checked && resolved.error ? <><ErrorMessage message={resolved.error} retry={resolved.reload} /><button className="button" onClick={() => select(demoProject)}>Switch to demo</button></>
-      : !project ? <Loading /> : <Routes key={active.id}>
+      : accessError ? <ErrorMessage message={accessError} retry={workspaceAccess.reload} />
+      : !project || checkingAccess ? <Loading /> : <Routes key={active.id}>
         <Route index element={<OverviewPage project={active} />} />
         <Route path="/cost" element={<OverviewPage project={active} costOnly />} />
         <Route path="/traces" element={<TracesPage project={active} />} />
@@ -87,9 +109,9 @@ function App() {
         <Route path="/security" element={<SecurityPage project={active} />} />
         <Route path="/alerts" element={<AlertsPage project={active} />} />
         <Route path="/settings" element={<ProjectSettings project={active} select={select} />} />
-        <Route path="/workspace" element={<WorkspacePage user={user} project={active} select={select} refresh={resolved.reload} />} />
+        <Route path="/workspace" element={<WorkspacePage user={user} project={active} select={select} refresh={() => { resolved.reload(); workspaceAccess.reload(); }} />} />
         <Route path="/keys" element={<KeysPage project={active} />} />
-        <Route path="/profile" element={<ProfilePage user={user} setUser={setUser} signOut={signOut} />} />
+        <Route path="/profile" element={<ProfilePage user={user} setUser={updateIdentity} signOut={signOut} />} />
         <Route path="*" element={<><h1>Page not found</h1><Link to="/" className="button">Return to overview</Link></>} />
       </Routes>}
   </Shell>;

@@ -3,7 +3,7 @@ import { ArrowRight, Database, GitBranch } from 'lucide-react';
 import { projectPath, useApi, write } from './api';
 import { CopyButton, Empty, ErrorMessage, FormPanel, Loading, PageHeading, SectionHeading, Select, ValueBlock } from './components';
 import { get, lines, ProjectNotice, type Dataset, type Prompt } from './quality';
-import { formatCount, showDate, type Project } from './trace-model';
+import { canWriteProject, formatCount, showDate, type Project } from './trace-model';
 
 interface DatasetItem { input: unknown; expected_output?: unknown; context?: string[] }
 interface DatasetDetail extends Dataset { items: DatasetItem[]; versions: { id: string; version: number; created_at: string }[] }
@@ -11,6 +11,7 @@ interface PromptVersion { id: string; version: number; template: string; variabl
 interface PromptDetail extends Prompt { versions: PromptVersion[]; assignments: Record<string, number> }
 
 export function DatasetsPage({ project }: { project: Project }) {
+  const canWrite = canWriteProject(project);
   const path = projectPath(project.id, '/datasets');
   const datasets = useApi<Dataset[]>(path);
   const [id, setId] = useState('');
@@ -20,13 +21,13 @@ export function DatasetsPage({ project }: { project: Project }) {
   const manual = inputMode === 'manual';
   return <><PageHeading title="Datasets" description="Organize reference inputs and expected outputs into immutable evaluation datasets." />
     {project.is_demo && <ProjectNotice />}
-    <div className={project.is_demo ? 'stack' : 'settings-grid'}>
+    <div className={canWrite ? 'settings-grid' : 'stack'}>
       <div className="stack">
         <section className="panel"><SectionHeading title="Dataset library" description={datasets.data ? formatCount(datasets.data.length) + ' datasets' : undefined} />
           <ErrorMessage message={datasets.error} retry={datasets.reload} />{datasets.loading && <Loading />}
           {datasets.data?.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Dataset</th><th>Version</th><th className="right">Examples</th><th>Created</th></tr></thead><tbody>
             {datasets.data.map(item => <tr key={item.id}><td><button className="text-button" onClick={() => { setId(item.id); setVersion(''); }}><Database size={14} /> {item.name} <ArrowRight size={14} /></button></td><td className="mono">v{item.version}</td><td className="right mono">{formatCount(item.item_count)}</td><td>{showDate(item.created_at, true)}</td></tr>)}
-          </tbody></table></div> : datasets.data && <Empty title="No datasets yet">Create a dataset or import examples from a file.</Empty>}
+          </tbody></table></div> : datasets.data && <Empty title="No datasets yet">{canWrite ? 'Create a dataset or import examples from a file.' : 'Datasets for this project appear here.'}</Empty>}
         </section>
         <ErrorMessage message={detail.error} retry={detail.reload} />
         {detail.data && <section className="panel"><SectionHeading title={detail.data.name} description={detail.data.description || 'Snapshot examples'} actions={<Select aria-label="Dataset version" value={String(detail.data.version)} onChange={event => setVersion(event.target.value)}>{detail.data.versions.map(item => <option key={item.id} value={item.version}>Version {item.version}</option>)}</Select>} />
@@ -34,7 +35,7 @@ export function DatasetsPage({ project }: { project: Project }) {
             {item.context?.length ? <><strong>Reference context</strong><ValueBlock value={item.context.join('\n\n')} /></> : null}</article>)}</div>
         </section>}
       </div>
-      {!project.is_demo && <div className="stack">
+      {canWrite && <div className="stack">
         <FormPanel title="New dataset" submit={manual ? 'Create dataset' : 'Import dataset'} onSubmit={async form => {
           let created: Dataset;
           if (manual) {
@@ -68,6 +69,7 @@ export function DatasetsPage({ project }: { project: Project }) {
 }
 
 export function PromptsPage({ project }: { project: Project }) {
+  const canWrite = canWriteProject(project);
   const path = projectPath(project.id, '/prompts');
   const prompts = useApi<Prompt[]>(path);
   const [id, setId] = useState('');
@@ -93,7 +95,7 @@ export function PromptsPage({ project }: { project: Project }) {
             <div className="tag-row">{Object.entries(prompt.data.assignments).map(([environment, number]) => <span key={environment}>{environment} · v{number}</span>)}</div>
             <ValueBlock value={current.template} /><div className="row-actions">
               <CopyButton value={current.template} label="Copy prompt" />
-              {!project.is_demo && <button className="button" onClick={() => {
+              {canWrite && <button className="button" onClick={() => {
                 setActionError('');
                 void write(detailPath + '/restore/' + current.version).then(() => { setVersion(''); refresh(); }).catch(cause => setActionError(cause instanceof Error ? cause.message : 'Restore failed.'));
               }}>Restore as new version</button>}
@@ -104,17 +106,17 @@ export function PromptsPage({ project }: { project: Project }) {
         {render && <section className="panel"><SectionHeading title="Rendered prompt" description={'Snapshot v' + (render.version ?? '—')} /><div className="result-content"><ValueBlock value={render.text} /></div></section>}
       </div>
       <div className="stack">
-        {!project.is_demo && <FormPanel title="New prompt" submit="Create prompt" onSubmit={async form => {
+        {canWrite && <FormPanel title="New prompt" submit="Create prompt" onSubmit={async form => {
           const created = await write<Prompt>(path, { name: get(form, 'name'), template: get(form, 'template'), description: get(form, 'description') });
           setId(created.id);
           setVersion('');
           refresh();
         }}><label>Name<input name="name" required /></label><label>Description<input name="description" /></label><label>Template<textarea name="template" rows={5} required placeholder="Answer the following question: {{question}}" /></label></FormPanel>}
         {current && detailPath && <>
-          {!project.is_demo && <FormPanel key={current.id} title="Draft a new version" submit="Save new version" onSubmit={async form => {
+          {canWrite && <FormPanel key={current.id} title="Draft a new version" submit="Save new version" onSubmit={async form => {
             await write(detailPath + '/versions', { template: get(form, 'template') }); setVersion(''); refresh();
           }}><label>Template<textarea name="template" rows={5} required defaultValue={current.template} /></label></FormPanel>}
-          {!project.is_demo && <FormPanel title="Publish selected version" submit="Publish version" onSubmit={async form => {
+          {canWrite && <FormPanel title="Publish selected version" submit="Publish version" onSubmit={async form => {
             await write(detailPath + '/publish', { version: current.version, environment: get(form, 'environment') }); refresh();
           }}><label>Environment<Select name="environment">{project.environments.map(item => <option key={item}>{item}</option>)}</Select></label></FormPanel>}
           <FormPanel title="Test prompt rendering" submit="Render template" success="Rendered." onSubmit={async form => {

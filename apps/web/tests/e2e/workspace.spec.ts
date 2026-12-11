@@ -62,7 +62,8 @@ test('demo playground compares model responses and displays recorded evaluator s
   await expect(page.getByRole('heading', { name: 'keyword-brief', exact: true })).toBeVisible();
   await expect(page.getByText(/Evaluation [0-9].*%/)).toHaveCount(1);
   await expect(page.getByText('Evaluation —', { exact: true })).toBeVisible();
-  await expect(page.getByText('Supplied excerpts did not resolve any claim. Review the evidence manually.')).toBeVisible();
+  const keywordResult = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'keyword-brief', exact: true }) });
+  await expect(keywordResult.getByText(/evidence|reference/i)).toBeVisible();
 });
 
 test('demo includes a matched experiment comparison and versioned prompt preview', async ({ page }) => {

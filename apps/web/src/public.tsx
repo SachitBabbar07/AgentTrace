@@ -1,17 +1,17 @@
 import { useState, type FormEvent } from 'react';
 import { Activity, ArrowRight, BookOpen, Code2, FlaskConical, Workflow } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { write } from './api';
+import { useApi, write } from './api';
 import { CopyButton, ErrorMessage, FormPanel, Mark, PageHeading, SectionHeading } from './components';
 import type { User } from './trace-model';
 
-const quickstart = [
+const pythonExample = (origin: string) => [
   'import os',
   'from agenttrace import AgentTrace',
   '',
   'client = AgentTrace(',
   '    api_key=os.environ["AGENTTRACE_API_KEY"],',
-  '    base_url=os.environ.get("AGENTTRACE_BASE_URL", "http://127.0.0.1:8000"),',
+  '    base_url=os.environ.get("AGENTTRACE_BASE_URL", ' + JSON.stringify(origin) + '),',
   ')',
   '',
   'with client.start_trace("support_workflow") as run:',
@@ -23,7 +23,7 @@ const quickstart = [
 ].join('\n');
 
 function PublicTopbar() {
-  return <header className="public-topbar"><Link className="brand" to="/about"><Mark /> AgentTrace</Link><nav aria-label="Product"><Link to="/guide">Documentation</Link><Link to="/login">Sign in</Link><Link className="button primary" to="/">Open demo <ArrowRight size={15} /></Link></nav></header>;
+  return <header className="public-topbar"><Link className="brand" to="/about"><Mark /> AgentTrace</Link><nav aria-label="Product"><Link className="public-docs" to="/guide" aria-label="Documentation"><BookOpen size={15} /><span>Documentation</span></Link><Link to="/login">Sign in</Link><Link className="button primary" to="/">Open demo <ArrowRight size={15} /></Link></nav></header>;
 }
 
 export function Landing() {
@@ -48,13 +48,14 @@ export function Landing() {
 }
 
 export function Guide() {
+  const quickstart = pythonExample(window.location.origin);
   return <div className="public-layout"><PublicTopbar /><main className="guide-content">
     <PageHeading title="Connect your application" description="Send your first trace with the Python SDK or an OpenTelemetry exporter." actions={<a className="button" href="/api/docs" target="_blank" rel="noreferrer"><BookOpen size={15} /> API reference</a>} />
     <div className="guide-layout"><nav className="guide-nav" aria-label="On this page"><a href="#install">Install the SDK</a><a href="#configure">Configure credentials</a><a href="#trace">Send a trace</a><a href="#otel">OpenTelemetry</a></nav>
       <div className="guide-articles">
         <section className="panel guide-section" id="install"><SectionHeading title="Install the Python SDK" /><p>From the AgentTrace repository root, install the SDK into your Python environment.</p><pre className="code-block">pip install ./packages/python-sdk</pre></section>
         <section className="panel guide-section" id="configure"><SectionHeading title="Configure your credentials" /><p>Create a private project in <Link to="/workspace">Workspaces</Link>, then generate a key in <Link to="/keys">API keys</Link>. Set <code>AGENTTRACE_API_KEY</code> in the environment of the instrumented application. Set <code>AGENTTRACE_BASE_URL</code> when your server uses a different origin.</p></section>
-        <section className="panel guide-section" id="trace"><SectionHeading title="Send a trace" actions={<CopyButton value={quickstart} label="Copy Python" />} /><p>Add the SDK around your workflow and its individual steps. Use <code>flush()</code> before inspecting short-lived runs. Input and output capture require an explicit SDK setting.</p><pre className="code-block">{quickstart}</pre><Link to="/traces" className="text-button">Open trace explorer <ArrowRight size={15} /></Link></section>
+        <section className="panel guide-section" id="trace"><SectionHeading title="Send a trace" actions={<CopyButton value={quickstart} label="Copy Python" />} /><p>Add the SDK around your workflow and its individual steps. Use <code>flush()</code> before inspecting short-lived runs. Input and output capture require an explicit SDK setting.</p><pre className="code-block" tabIndex={0} aria-label="Python SDK example">{quickstart}</pre><Link to="/traces" className="text-button">Open trace explorer <ArrowRight size={15} /></Link></section>
         <section className="panel guide-section" id="otel"><SectionHeading title="Connect OpenTelemetry" /><p>Configure your OTLP/HTTP exporter with a project-scoped bearer key and point it to your AgentTrace server’s trace receiver. Check the API reference for the accepted transport and route.</p><a className="text-button" href="/api/docs" target="_blank" rel="noreferrer">Open API reference <ArrowRight size={15} /></a></section>
       </div>
     </div>
@@ -63,6 +64,8 @@ export function Guide() {
 
 export function AuthPage({ register = false, setUser }: { register?: boolean; setUser: (user: User) => void }) {
   const navigate = useNavigate();
+  const capabilities = useApi<{ registration_enabled: boolean }>('/auth/capabilities');
+  const canRegister = capabilities.data?.registration_enabled === true;
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -84,6 +87,14 @@ export function AuthPage({ register = false, setUser }: { register?: boolean; se
       setLoading(false);
     }
   }
+  if (register && !canRegister) return <div className="public-layout"><PublicTopbar /><main className="auth-main">
+    <section className="panel auth-form"><Mark /><h1>Create an account</h1>
+      {capabilities.loading ? <p role="status">Checking registration availability…</p> : capabilities.error ?
+        <><ErrorMessage message={capabilities.error} /><button type="button" className="button" onClick={capabilities.reload}>Retry</button></> :
+        <p>Public registration is closed on this deployment. The synthetic demo is open to everyone.</p>}
+      <Link to="/" className="button primary">Open demo workspace</Link><Link to="/login">Sign in</Link>
+    </section>
+  </main></div>;
   return <div className="public-layout"><PublicTopbar /><main className="auth-main">
     <form className="panel auth-form" onSubmit={event => void submit(event)}>
       <Mark /><h1>{register ? 'Create an account' : 'Sign in'}</h1><p>{register ? 'Start a private workspace for your agent traces.' : 'Open your AgentTrace workspace.'}</p>
@@ -92,7 +103,7 @@ export function AuthPage({ register = false, setUser }: { register?: boolean; se
       <label>Password<input name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={register ? 12 : undefined} maxLength={128} required />{register && <small>Use at least 12 characters.</small>}</label>
       <ErrorMessage message={error} />
       <button className="button primary" type="submit" disabled={loading}>{loading ? 'Working…' : register ? 'Create account' : 'Sign in'}</button>
-      <span className="muted">{register ? 'Already registered?' : 'New to AgentTrace?'} <Link to={register ? '/login' : '/register'}>{register ? 'Sign in' : 'Create an account'}</Link></span>
+      {(register || canRegister) && <span className="muted">{register ? 'Already registered?' : 'New to AgentTrace?'} <Link to={register ? '/login' : '/register'}>{register ? 'Sign in' : 'Create an account'}</Link></span>}
     </form>
   </main></div>;
 }

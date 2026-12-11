@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { projectPath, useApi, write } from './api';
 import { Empty, ErrorMessage, FormPanel, Loading, PageHeading, SectionHeading, Select } from './components';
 import { get, ProjectNotice } from './quality';
-import { formatCost, formatCount, formatDuration, formatPercent, showDate, type Project } from './trace-model';
+import { canWriteProject, formatCost, formatCount, formatDuration, formatPercent, showDate, type Project } from './trace-model';
 
 interface Signal { id: string; trace_id: string; span_id: string; severity: string; category: string; description: string; created_at: string }
 interface Rule { id: string; name: string; metric: string; threshold: number; severity: string; cooldown_minutes: number }
@@ -34,6 +34,7 @@ const amount = (value: number, metric: string) => metric === 'cost_usd' ? format
   : ['error_rate', 'evaluation_score'].includes(metric) ? formatPercent(value) : metric === 'avg_latency_ms' ? formatDuration(value) : formatCount(value);
 
 export function AlertsPage({ project }: { project: Project }) {
+  const canWrite = canWriteProject(project);
   const path = projectPath(project.id, '/alerts');
   const history = useApi<Alert[]>(path, 15_000);
   const rules = useApi<Rule[]>(path + '/rules');
@@ -53,27 +54,27 @@ export function AlertsPage({ project }: { project: Project }) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not check rules.'); }
     finally { setBusy(false); }
   }
-  return <><PageHeading title="Alerts" description="Monitor thresholds over the trailing hour and acknowledge triggered alerts." actions={!project.is_demo && <button className="button primary" disabled={busy} onClick={() => void check()}><Bell size={15} /> {busy ? 'Checking…' : 'Check rules now'}</button>} />
+  return <><PageHeading title="Alerts" description="Monitor thresholds over the trailing hour and acknowledge triggered alerts." actions={canWrite && <button className="button primary" disabled={busy} onClick={() => void check()}><Bell size={15} /> {busy ? 'Checking…' : 'Check rules now'}</button>} />
     {project.is_demo && <ProjectNotice />}
     <ErrorMessage message={history.error || rules.error || error} retry={refresh} />
     {message && <div className="notice" role="status">{message}</div>}
-    <div className={project.is_demo ? 'stack' : 'settings-grid'}>
+    <div className={canWrite ? 'settings-grid' : 'stack'}>
       <div className="stack">
         <section className="panel"><SectionHeading title="Alert history" />{history.loading && <Loading />}
-          {history.data?.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Alert</th><th>Severity</th><th className="right">Value</th><th>Detected</th><th>State</th></tr></thead><tbody>{history.data.map(item => <tr key={item.id}>
-            <td className="description-cell"><strong>{item.name}</strong><small>{label(item.metric)}</small></td><td><Severity value={item.severity} /></td><td className="right mono">{amount(item.value, item.metric)}</td><td>{showDate(item.created_at)}</td><td>{item.acknowledged_at ? 'Acknowledged' : project.is_demo ? 'Open' : <button className="text-button" onClick={() => {
+          {history.data?.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Alert history table"><table className="data-table"><thead><tr><th>Alert</th><th>Severity</th><th className="right">Value</th><th>Detected</th><th>State</th></tr></thead><tbody>{history.data.map(item => <tr key={item.id}>
+            <td className="description-cell"><strong>{item.name}</strong><small>{label(item.metric)}</small></td><td><Severity value={item.severity} /></td><td className="right mono">{amount(item.value, item.metric)}</td><td>{showDate(item.created_at)}</td><td>{item.acknowledged_at ? 'Acknowledged' : !canWrite ? 'Open' : <button className="text-button" onClick={() => {
               setError('');
               void write(path + '/' + encodeURIComponent(item.id) + '/acknowledge').then(history.reload).catch(cause => setError(cause instanceof Error ? cause.message : 'Acknowledgment failed.'));
             }}>Acknowledge</button>}</td>
           </tr>)}</tbody></table></div> : history.data && <Empty title="No alert events" />}
         </section>
         <section className="panel"><SectionHeading title="Threshold rules" />{rules.loading && <Loading />}
-          {rules.data?.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Rule</th><th>Metric</th><th className="right">Threshold</th><th>Cooldown</th></tr></thead><tbody>{rules.data.map(rule => <tr key={rule.id}>
-            <td>{project.is_demo ? rule.name : <button className="text-button" onClick={() => { setSelected(rule); setMetric(rule.metric); }}>{rule.name} <ArrowRight size={14} /></button>}</td><td>{label(rule.metric)}</td><td className="right mono">{amount(rule.threshold, rule.metric)}</td><td>{rule.cooldown_minutes} min</td>
+          {rules.data?.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Threshold rules table"><table className="data-table"><thead><tr><th>Rule</th><th>Metric</th><th className="right">Threshold</th><th>Cooldown</th></tr></thead><tbody>{rules.data.map(rule => <tr key={rule.id}>
+            <td>{!canWrite ? rule.name : <button className="text-button" onClick={() => { setSelected(rule); setMetric(rule.metric); }}>{rule.name} <ArrowRight size={14} /></button>}</td><td>{label(rule.metric)}</td><td className="right mono">{amount(rule.threshold, rule.metric)}</td><td>{rule.cooldown_minutes} min</td>
           </tr>)}</tbody></table></div> : rules.data && <Empty title="No alert rules" />}
         </section>
       </div>
-      {!project.is_demo && <FormPanel key={selected?.id ?? 'new'} title={selected ? 'Edit rule' : 'New threshold'} submit={selected ? 'Update rule' : 'Create rule'} onSubmit={async form => {
+      {canWrite && <FormPanel key={selected?.id ?? 'new'} title={selected ? 'Edit rule' : 'New threshold'} submit={selected ? 'Update rule' : 'Create rule'} onSubmit={async form => {
         await write(path + '/rules' + (selected ? '/' + encodeURIComponent(selected.id) : ''), {
           name: get(form, 'name'), metric, threshold: Number(form.get('threshold')), severity: get(form, 'severity'),
           cooldown_minutes: Number(form.get('cooldown')),

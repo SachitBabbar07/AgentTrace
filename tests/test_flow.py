@@ -173,6 +173,16 @@ def test_viewer_reads_without_key_management(client):
         assert viewer.patch(f"/api/projects/{pid}", json={"name": "deny"}).status_code == 403
 
 
+def test_registration_mode_matches_the_public_capability(client):
+    assert client.get("/api/auth/capabilities").json() == {"registration_enabled": True}
+    client.app.state.allow_registration = False
+    assert client.get("/api/auth/capabilities").json() == {"registration_enabled": False}
+    attempt = client.post(
+        "/api/auth/register", json={"email": "closed@example.com", "password": "a-strong-test-password"}
+    )
+    assert attempt.status_code == 403
+
+
 def test_browser_cross_origin_write_and_health(client):
     assert client.get("/healthz").status_code == 200
     assert client.get("/readyz").status_code == 200

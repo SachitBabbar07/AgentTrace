@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Activity, ArrowUpRight, Bell, BookOpen, ChevronDown, ChevronsUpDown, CircleDollarSign, Code2, Database, FlaskConical, Folder, KeyRound, Layers3, LogIn, Menu, Plus, Settings2, Shield, SquareTerminal, UserRound, Workflow, X, type LucideIcon } from 'lucide-react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Mark } from './components';
@@ -15,37 +15,68 @@ const groups: { title: string; items: { path: string; label: string; icon: Lucid
 
 export function Shell({ project, user, select, children }: { project: Project; user?: User; select: (project: Project) => void; children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const menu = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const closer = useRef<HTMLButtonElement>(null);
+  const main = useRef<HTMLElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const page = groups.flatMap(group => group.items).find(item => item.path === location.pathname || item.path !== '/' && location.pathname.startsWith(item.path + '/'))?.label
     ?? ({ '/workspace': 'Workspaces', '/profile': 'Your profile' }[location.pathname] ?? 'Workspace');
   useEffect(() => {
-    function hide(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false);
+    document.title = page + ' · AgentTrace';
+  }, [page]);
+  useEffect(() => {
+    if (!open) return;
+    closer.current?.focus();
+    const mobile = window.matchMedia('(max-width: 760px)');
+    function resize() { if (!mobile.matches) setOpen(false); }
+    function handleKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        close();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const controls = Array.from(menu.current?.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), summary') ?? [])
+        .filter(element => element.getClientRects().length > 0);
+      const next = event.shiftKey ? controls.at(-1) : controls[0];
+      const boundary = event.shiftKey ? controls[0] : controls.at(-1);
+      if (document.activeElement === boundary || !menu.current?.contains(document.activeElement)) {
+        event.preventDefault();
+        next?.focus();
+      }
     }
-    if (open) window.addEventListener('keydown', hide);
-    return () => window.removeEventListener('keydown', hide);
+    mobile.addEventListener('change', resize);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      mobile.removeEventListener('change', resize);
+      window.removeEventListener('keydown', handleKey);
+    };
   }, [open]);
-  function close() { setOpen(false); }
+  function close(destination: 'menu' | 'main' = 'menu') {
+    setOpen(false);
+    window.requestAnimationFrame(() => (destination === 'menu' ? opener : main).current?.focus());
+  }
+  function navigateFromMenu() { if (open) close('main'); }
   return <>
-    <a className="skip-link" href="#main-content">Skip to content</a>
-    {open && <button className="mobile-overlay" onClick={close} aria-label="Close navigation" />}
-    <aside className={'sidebar ' + (open ? 'mobile-open' : '')} aria-label="Workspace navigation">
-      <div className="sidebar-head"><Link to="/" className="brand" onClick={close}><Mark /><span>AgentTrace</span></Link><button className="icon-button mobile-close" aria-label="Close navigation" onClick={close}><X size={17} /></button></div>
-      <ProjectPicker project={project} user={user} select={item => { select(item); close(); if (item.id !== project.id) void navigate('/'); }} />
-      <nav className="sidebar-nav">{groups.map(group => <div className="nav-group" key={group.title}><p>{group.title}</p>{group.items.map(({ path, label, icon: Icon }) =>
-        <NavLink to={path} end={path === '/'} key={path} onClick={close}><Icon size={17} strokeWidth={1.75} /><span>{label}</span></NavLink>)}</div>)}</nav>
+    <a className="skip-link" href="#main-content" inert={open}>Skip to content</a>
+    {open && <div className="mobile-overlay" onClick={() => close()} aria-hidden="true" />}
+    <aside ref={menu} id="workspace-navigation" className={'sidebar ' + (open ? 'mobile-open' : '')} role={open ? 'dialog' : undefined} aria-modal={open || undefined} aria-label="Workspace navigation">
+      <div className="sidebar-head"><Link to="/" className="brand" onClick={navigateFromMenu}><Mark /><span>AgentTrace</span></Link><button ref={closer} className="icon-button mobile-close" aria-label="Close navigation" onClick={() => close()}><X size={17} /></button></div>
+      <ProjectPicker project={project} user={user} select={item => { select(item); navigateFromMenu(); if (item.id !== project.id) void navigate('/'); }} />
+      <nav className="sidebar-nav" aria-label="Project sections">{groups.map(group => <div className="nav-group" key={group.title}><p>{group.title}</p>{group.items.map(({ path, label, icon: Icon }) =>
+        <NavLink to={path} end={path === '/'} key={path} onClick={navigateFromMenu}><Icon size={17} strokeWidth={1.75} /><span>{label}</span></NavLink>)}</div>)}</nav>
       <div className="sidebar-footer">
-        <Link to="/guide" className="quickstart-link" onClick={close}><BookOpen size={16} /> SDK quickstart <ArrowUpRight size={13} /></Link>
-        <Link className="sidebar-user" to={user ? '/profile' : '/login'} onClick={close}><span className="avatar">{user ? user.name?.slice(0, 1).toUpperCase() || 'U' : <UserRound size={16} />}</span><span><strong>{user?.name || (user ? user.email : 'Guest')}</strong><small>{user ? 'Personal profile' : 'Demo access'}</small></span><ChevronDown size={14} /></Link>
+        <Link to="/guide" className="quickstart-link" onClick={navigateFromMenu}><BookOpen size={16} /> SDK quickstart <ArrowUpRight size={13} /></Link>
+        <Link className="sidebar-user" to={user ? '/profile' : '/login'} onClick={navigateFromMenu}><span className="avatar">{user ? user.name?.slice(0, 1).toUpperCase() || 'U' : <UserRound size={16} />}</span><span><strong>{user?.name || (user ? user.email : 'Guest')}</strong><small>{user ? 'Personal profile' : 'Demo access'}</small></span><ChevronDown size={14} /></Link>
       </div>
     </aside>
-    <div className="workspace-shell">
+    <div className="workspace-shell" inert={open}>
       <header className="topbar">
-        <div className="breadcrumbs"><button className="icon-button mobile-menu" aria-label="Open navigation" aria-expanded={open} onClick={() => setOpen(true)}><Menu size={19} /></button><Link to="/workspace" className="crumb-workspace"><span className="crumb-project" /> {project.name}</Link><span className="slash">/</span><span aria-current="page">{page}</span></div>
+        <div className="breadcrumbs"><button ref={opener} className="icon-button mobile-menu" aria-label="Open navigation" aria-controls="workspace-navigation" aria-expanded={open} onClick={() => setOpen(true)}><Menu size={19} /></button><Link to="/workspace" className="crumb-workspace"><span className="crumb-project" /> {project.name}</Link><span className="slash" aria-hidden="true">/</span><span aria-current="page">{page}</span></div>
         <div className="top-actions"><Link className="top-docs" to="/guide" aria-label="Documentation"><BookOpen size={15} /> <span>Documentation</span></Link>{user ? <Link className="button top-auth" to="/profile"><UserRound size={15} /> Profile</Link> : <Link className="button top-auth" to="/login"><LogIn size={15} /> Sign in</Link>}</div>
       </header>
-      <main className="main-content" id="main-content">{children}</main>
+      <main ref={main} className="main-content" id="main-content" tabIndex={-1}>{children}</main>
     </div>
   </>;
 }

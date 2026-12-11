@@ -11,7 +11,7 @@ from pydantic import BaseModel, EmailStr, StringConstraints
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
-from .access import COOKIE, DB, check_auth_rate, digest, require_user
+from .access import COOKIE, DB, check_auth_rate, digest, optional_user, require_user
 from .models import LoginSession, User
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -143,6 +143,17 @@ def logout(
 @router.get("/me")
 def me(user: Annotated[User, Depends(require_user)]):
     return public_user(user)
+
+
+@router.get("/session")
+def session_profile(user: Annotated[User | None, Depends(optional_user)]):
+    """Return the current browser identity, or null for a guest session."""
+    return public_user(user) if user else None
+
+
+@router.get("/capabilities")
+def auth_capabilities(request: Request):
+    return {"registration_enabled": request.app.state.allow_registration}
 
 
 @router.patch("/me")

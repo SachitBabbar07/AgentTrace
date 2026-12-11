@@ -73,12 +73,13 @@ export function CopyButton({ value, label = 'Copy' }: { value: string; label?: s
   return <button type="button" className="button" onClick={() => void copy()} aria-live="polite">{state === 'copied' ? <Check size={14} /> : <Copy size={14} />}{state === 'copied' ? 'Copied' : state === 'error' ? 'Copy unavailable' : label}</button>;
 }
 
-export function FormPanel({ title, children, submit, onSubmit, success = 'Saved.' }: { title: string; children: ReactNode; submit: string; onSubmit: (data: FormData) => Promise<void>; success?: string }) {
+export function FormPanel({ title, children, submit, onSubmit, success = 'Saved.' }: { title: string; children: ReactNode; submit?: string; onSubmit: (data: FormData) => Promise<void>; success?: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   async function handle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!submit) return;
     const form = event.currentTarget;
     setError('');
     setMessage('');
@@ -94,7 +95,7 @@ export function FormPanel({ title, children, submit, onSubmit, success = 'Saved.
   }
   return <form className="panel form-panel" onSubmit={event => void handle(event)}><h2>{title}</h2>{children}
     <ErrorMessage message={error} />{message && <p className="success-text" role="status">{message}</p>}
-    <button type="submit" className="button primary" disabled={busy}>{busy ? 'Working…' : submit}</button>
+    {submit && <button type="submit" className="button primary" disabled={busy}>{busy ? 'Working…' : submit}</button>}
   </form>;
 }
 

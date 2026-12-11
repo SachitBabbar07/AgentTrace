@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { ArrowRight, Download, FlaskConical, Play, RefreshCw } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { projectPath, useApi, write } from './api';
+import { projectPath, stream, useApi, write } from './api';
 import { Empty, ErrorMessage, FormPanel, Loading, PageHeading, SectionHeading, Select, Status, ValueBlock } from './components';
-import { formatCost, formatCount, formatDuration, formatPercent, showDate, type Project } from './trace-model';
+import { canWriteProject, formatCost, formatCount, formatDuration, formatPercent, showDate, type Project } from './trace-model';
 
 const metrics = [
   ['groundedness', 'Groundedness'],
@@ -52,21 +52,23 @@ interface ModelResult {
   evaluation?: Evaluation | null;
 }
 interface ModelRun { id: string; created_at: string; results: ModelResult[]; configuration?: { prompt?: string } }
+type ModelEvent = { type: 'delta'; index: number; text: string } | { type: 'complete'; run: ModelRun } | { type: 'error'; message: string };
 
 export function ProjectNotice() {
   return <div className="notice"><FlaskConical size={16} /><span>This demo shows synthetic records. <Link to="/workspace">Open a private project</Link> to manage your own.</span></div>;
 }
 
 export function EvaluationsPage({ project }: { project: Project }) {
+  const preview = !canWriteProject(project);
   const [params] = useSearchParams();
   const traceId = params.get('trace_id') ?? '';
   const [metric, setMetric] = useState('groundedness');
   const [result, setResult] = useState<Evaluation>();
   const [judgeProvider, setJudgeProvider] = useState('openai');
-  const providers = useApi<Provider[]>(metric === 'judge' ? projectPath(project.id, '/playground/providers') : undefined);
+  const providers = useApi<Provider[]>(!preview && metric === 'judge' ? projectPath(project.id, '/playground/providers') : undefined);
   const evaluations = useApi<Evaluation[]>(projectPath(project.id, '/evaluations', { trace_id: traceId }), 20_000);
   return <><PageHeading title="Evaluations" description="Run a quality check and inspect the evidence behind its score." actions={traceId && <Link className="button" to={'/traces/' + encodeURIComponent(traceId)}>Back to trace <ArrowRight size={15} /></Link>} />
-    {project.is_demo && <div className="notice"><FlaskConical size={16} /> Try a local preview. Demo submissions are not stored.</div>}
+    {preview && <div className="notice"><FlaskConical size={16} /> Local previews are available without saving an evaluation.</div>}
     <div className="settings-grid">
       <div className="stack">
         {result && <EvaluationDetail item={result} />}
@@ -79,7 +81,7 @@ export function EvaluationsPage({ project }: { project: Project }) {
           </table></div> : evaluations.data && <Empty title="No evaluation runs">Run a quality check to inspect a result.</Empty>}
         </section>
       </div>
-      <FormPanel title={project.is_demo ? 'Preview evaluation' : 'Run evaluation'} submit={project.is_demo ? 'Run preview' : 'Run evaluation'} success="Evaluation returned." onSubmit={async form => {
+      <FormPanel title={preview ? 'Preview evaluation' : 'Run evaluation'} submit={preview ? 'Run preview' : 'Run evaluation'} success="Evaluation returned." onSubmit={async form => {
         const criteria = get(form, 'criterion');
         const rawSchema = get(form, 'schema');
         const payload = {
@@ -89,10 +91,10 @@ export function EvaluationsPage({ project }: { project: Project }) {
           criterion: criteria || undefined, score: metric === 'human' ? Number(form.get('score')) : undefined,
           send_to_provider: metric === 'judge' && form.has('consent'), model: get(form, 'model') || undefined, provider: metric === 'judge' ? judgeProvider : undefined,
         };
-        setResult(await write<Evaluation>(projectPath(project.id, project.is_demo ? '/evaluations/preview' : '/evaluations'), payload));
-        evaluations.reload();
+        setResult(await write<Evaluation>(projectPath(project.id, preview ? '/evaluations/preview' : '/evaluations'), payload));
+        if (!preview) evaluations.reload();
       }}>
-        <label>Evaluator<Select value={metric} onChange={event => setMetric(event.target.value)}>{metrics.filter(([id]) => !project.is_demo || !['human', 'judge'].includes(id)).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Select></label>
+        <label>Evaluator<Select value={metric} onChange={event => setMetric(event.target.value)}>{metrics.filter(([id]) => !preview || !['human', 'judge'].includes(id)).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Select></label>
         {metric !== 'human' && <label>Output<textarea name="output" rows={3} required={!traceId} placeholder={traceId ? 'Use captured trace output' : 'Paste a model response'} /></label>}
         {metric === 'groundedness' && <label>Reference context<textarea name="context" rows={4} placeholder="Add one evidence excerpt per line" /></label>}
         {['exact_match', 'similarity', 'contains'].includes(metric) && <label>Reference<textarea name="reference" rows={3} required /></label>}
@@ -116,11 +118,12 @@ function EvaluationDetail({ item }: { item: Evaluation }) {
 }
 
 export function ExperimentsPage({ project }: { project: Project }) {
+  const canWrite = canWriteProject(project);
   const path = projectPath(project.id, '/experiments');
   const runs = useApi<Experiment[]>(path, 5_000);
-  const datasets = useApi<Dataset[]>(project.is_demo ? undefined : projectPath(project.id, '/datasets'));
-  const prompts = useApi<Prompt[]>(project.is_demo ? undefined : projectPath(project.id, '/prompts'));
-  const providers = useApi<Provider[]>(project.is_demo ? undefined : projectPath(project.id, '/playground/providers'));
+  const datasets = useApi<Dataset[]>(canWrite ? projectPath(project.id, '/datasets') : undefined);
+  const prompts = useApi<Prompt[]>(canWrite ? projectPath(project.id, '/prompts') : undefined);
+  const providers = useApi<Provider[]>(canWrite ? projectPath(project.id, '/playground/providers') : undefined);
   const [selected, setSelected] = useState('');
   const [source, setSource] = useState('local');
   const [retryError, setRetryError] = useState('');
@@ -128,13 +131,13 @@ export function ExperimentsPage({ project }: { project: Project }) {
   const prior = runs.data?.filter(item => item.id !== selected && item.status === 'completed' && item.score != null) ?? [];
   return <><PageHeading title="Experiments" description="Run a versioned dataset through a repeatable evaluation and track its results." />
     {project.is_demo && <ProjectNotice />}
-    <div className={project.is_demo ? 'stack' : 'settings-grid'}>
+    <div className={canWrite ? 'settings-grid' : 'stack'}>
       <div className="stack">
         <section className="panel"><SectionHeading title="Experiment runs" actions={<button className="button" onClick={runs.reload}><RefreshCw size={14} /> Refresh</button>} />
           <ErrorMessage message={runs.error} retry={runs.reload} />{runs.loading && <Loading />}
           {runs.data?.length ? <div className="table-scroll"><table className="data-table"><thead><tr><th>Run</th><th>Status</th><th className="right">Progress</th><th className="right">Score</th></tr></thead><tbody>
             {runs.data.map(item => <tr key={item.id}><td><button className="text-button" onClick={() => setSelected(item.id)}>{item.name} <ArrowRight size={14} /></button></td><td><Status status={item.status} /></td><td className="mono right">{item.completed} / {item.total}</td><td className="mono right">{formatPercent(item.score)}</td></tr>)}
-          </tbody></table></div> : runs.data && <Empty title="No experiment runs">Create an experiment from an evaluation dataset.</Empty>}
+          </tbody></table></div> : runs.data && <Empty title="No experiment runs">{canWrite ? 'Create an experiment from an evaluation dataset.' : 'Experiment results for this project appear here.'}</Empty>}
         </section>
         <ErrorMessage message={experiment.error || retryError} retry={experiment.reload} />
         {experiment.data && <section className="panel"><SectionHeading title={experiment.data.name} description={(experiment.data.metric ? metricTitle(experiment.data.metric) + ' · ' : '') + formatPercent(experiment.data.score)} actions={<a className="button" href={'/api' + path + '/' + encodeURIComponent(experiment.data.id) + '/export'} download><Download size={15} /> Export results</a>} />
@@ -142,14 +145,14 @@ export function ExperimentsPage({ project }: { project: Project }) {
             {prior.length > 0 && experiment.data.status === 'completed' && <Comparison key={experiment.data.id} path={path} item={experiment.data} prior={prior.filter(item =>
               item.metric === experiment.data?.metric && item.dataset_id === experiment.data?.dataset_id && item.dataset_version === experiment.data?.dataset_version && item.evaluator_version === experiment.data?.evaluator_version)} />}
             <ValueBlock value={experiment.data.results} />
-            {!project.is_demo && experiment.data.status === 'failed' && <button className="button" onClick={() => {
+            {canWrite && experiment.data.status === 'failed' && <button className="button" onClick={() => {
               setRetryError('');
               void write(path + '/' + encodeURIComponent(selected) + '/retry').then(() => { runs.reload(); experiment.reload(); }).catch(cause => setRetryError(cause instanceof Error ? cause.message : 'Retry failed.'));
             }}>Retry failed run</button>}
           </div>
         </section>}
       </div>
-      {!project.is_demo && <FormPanel title="New experiment" submit="Queue experiment" onSubmit={async form => {
+      {canWrite && <FormPanel title="New experiment" submit="Queue experiment" onSubmit={async form => {
         const item = await write<Experiment>(path, {
           name: get(form, 'name'), dataset_id: get(form, 'dataset'), metric: get(form, 'metric'), provider: source,
           model: get(form, 'model') || undefined, prompt_id: get(form, 'prompt') || undefined,
@@ -185,25 +188,48 @@ function Comparison({ path, item, prior }: { path: string; item: Experiment; pri
 }
 
 export function PlaygroundPage({ project }: { project: Project }) {
+  const canCompare = project.is_demo || canWriteProject(project);
   const path = projectPath(project.id, '/playground');
-  const providers = useApi<Provider[]>(path + '/providers');
+  const providers = useApi<Provider[]>(canCompare ? path + '/providers' : undefined);
   const history = useApi<ModelRun[]>(path + '/runs');
   const [first, setFirst] = useState('local');
   const [second, setSecond] = useState('local');
   const [evaluator, setEvaluator] = useState('');
   const [run, setRun] = useState<ModelRun>();
+  const [streaming, setStreaming] = useState<{ provider: string; model: string; text: string }[]>();
   const needsConsent = [first, second].some(id => providers.data?.find(item => item.id === id)?.external);
   return <><PageHeading title="Model playground" description="Send equivalent inputs to two model configurations and compare their outputs." />
     {project.is_demo && <div className="notice"><FlaskConical size={16} /> Demo comparison uses local deterministic models and keeps no submission history.</div>}
     <ErrorMessage message={providers.error || history.error} retry={() => { providers.reload(); history.reload(); }} />
-    <FormPanel title="Compare two configurations" submit="Run comparison" success="Comparison returned." onSubmit={async form => {
+    {!canCompare && <div className="notice">Viewers can open saved comparisons. Running a new comparison requires write access.</div>}
+    {canCompare && <FormPanel title="Compare two configurations" submit="Run comparison" success="Comparison returned." onSubmit={async form => {
       const variants = [{ provider: first, model: get(form, 'first_model') }, { provider: second, model: get(form, 'second_model') }];
       if (!variants.every(item => item.model)) throw new Error('Choose a model for each configuration.');
-      setRun(await write<ModelRun>(path + '/runs', {
+      const payload = {
         prompt: get(form, 'prompt'), system_prompt: get(form, 'system_prompt') || undefined,
         temperature: get(form, 'temperature') ? Number(form.get('temperature')) : undefined, variants, send_to_provider: form.has('consent'),
         evaluation_metric: evaluator || undefined, reference: get(form, 'reference') || undefined, context: lines(get(form, 'context')),
-      }));
+      };
+      setRun(undefined);
+      if (variants.some(item => ['openai', 'ollama'].includes(item.provider))) {
+        let completed: ModelRun | undefined;
+        setStreaming(variants.map(item => ({ ...item, text: '' })));
+        try {
+          await stream<ModelEvent>(path + '/runs/stream', payload, event => {
+            if (event.type === 'error') throw new Error(event.message);
+            if (event.type === 'complete') completed = event.run;
+            if (event.type === 'delta') setStreaming(previous => previous?.map((item, index) => index === event.index
+              ? { ...item, text: item.text + event.text }
+              : item));
+          });
+          if (!completed) throw new Error('The comparison stream ended before the finished results arrived.');
+          setRun(completed);
+        } finally {
+          setStreaming(undefined);
+        }
+      } else {
+        setRun(await write<ModelRun>(path + '/runs', payload));
+      }
       history.reload();
     }}>
       <div className="form-grid">
@@ -217,7 +243,12 @@ export function PlaygroundPage({ project }: { project: Project }) {
         {['exact_match', 'similarity'].includes(evaluator) && <label>Reference output<textarea name="reference" rows={2} required /></label>}
       </div>
       {needsConsent && <><label>Temperature<input type="number" name="temperature" min="0" max="1" step="0.05" placeholder="Provider default" /></label><label className="check-field"><input name="consent" type="checkbox" required /> Allow AgentTrace to send these prompts to the selected providers.</label></>}
-    </FormPanel>
+    </FormPanel>}
+    {streaming && <div className="top-gap"><div className="notice" role="status">Waiting for completed model responses. Partial output appears as it arrives.</div><div className="form-grid">
+      {streaming.map((item, index) => <section className="panel" key={index}><SectionHeading title={item.model} description={item.provider} /><div className="result-content">
+        {item.text ? <ValueBlock value={item.text} /> : <p className="muted">Waiting for output…</p>}
+      </div></section>)}
+    </div></div>}
     {run && <div className="form-grid top-gap">{run.results.map((item, index) => <section className="panel" key={index}>
       <SectionHeading title={item.model} description={item.provider} actions={<Status status={item.status} />} />
       <div className="result-content"><div className="result-inline"><span>Latency <strong>{formatDuration(item.latency_ms)}</strong></span><span>Tokens <strong>{formatCount(item.input_tokens)} / {formatCount(item.output_tokens)}</strong></span><span>Cost <strong>{formatCost(item.cost_usd, true)}</strong></span>{item.evaluation && <span>Evaluation <strong>{formatPercent(item.evaluation.score)}</strong></span>}</div><ValueBlock value={item.error ?? item.output} />{item.evaluation?.explanation && <p>{item.evaluation.explanation}</p>}</div>

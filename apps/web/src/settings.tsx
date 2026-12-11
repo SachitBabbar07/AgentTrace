@@ -3,7 +3,7 @@ import { ArrowRight, KeyRound, Settings2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { projectPath, useApi, write } from './api';
 import { CopyButton, Empty, ErrorMessage, FormPanel, Loading, PageHeading, SectionHeading, Select } from './components';
-import { showDate, type Project, type User, type Workspace } from './trace-model';
+import { canManageProject, showDate, type Project, type User, type Workspace } from './trace-model';
 
 interface Key { id: string; name: string; prefix: string; created_at: string; revoked_at?: string | null; environment?: string | null; api_key?: string }
 interface Member { id?: string; user_id?: string; email: string; name?: string; role: string }
@@ -15,7 +15,8 @@ export function DemoReadOnly({ children = 'Create a private workspace to manage 
 
 export function KeysPage({ project }: { project: Project }) {
   const path = projectPath(project.id, '/keys');
-  const keys = useApi<Key[]>(project.is_demo ? undefined : path);
+  const canManage = canManageProject(project);
+  const keys = useApi<Key[]>(canManage ? path : undefined);
   const [secret, setSecret] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState('');
@@ -38,7 +39,8 @@ export function KeysPage({ project }: { project: Project }) {
     }
   }
   return <><PageHeading title="API keys" description="Issue project-scoped credentials for SDK and OpenTelemetry ingestion." actions={<Link className="button" to="/guide"><KeyRound size={15} /> Integration guide</Link>} />
-    {project.is_demo ? <DemoReadOnly>API keys are available in your private projects.</DemoReadOnly> : <>
+    {project.is_demo ? <DemoReadOnly>API keys are available in your private projects.</DemoReadOnly>
+      : !canManage ? <section className="panel"><Empty title="Administrator access required">Only workspace owners and administrators can manage API keys.</Empty></section> : <>
       {secret && <section className="panel issued-key" role="status"><div><strong>Copy your new key</strong><p>AgentTrace displays the full value once.</p><code>{secret}</code></div><CopyButton value={secret} /><button type="button" className="button" onClick={() => setSecret('')}>Dismiss</button></section>}
       <div className="settings-grid">
         <section className="panel"><SectionHeading title="Project keys" description="Revocation takes effect on the next ingest request." /><ErrorMessage message={keys.error} retry={keys.reload} /><ErrorMessage message={error} />
@@ -61,13 +63,15 @@ export function KeysPage({ project }: { project: Project }) {
 }
 
 export function ProjectSettings({ project, select }: { project: Project; select: (project: Project) => void }) {
+  const canManage = canManageProject(project);
   return <><PageHeading title="Project settings" description="Manage project metadata and environments." actions={<Link className="button" to="/workspace"><Settings2 size={15} /> Workspaces</Link>} />
-    {project.is_demo ? <DemoReadOnly /> : <div className="settings-grid"><FormPanel title="General" submit="Save project" onSubmit={async form => {
+    {project.is_demo ? <DemoReadOnly /> : <div className="settings-grid"><FormPanel title="General" submit={canManage ? 'Save project' : undefined} onSubmit={async form => {
       const environments = value(form, 'environments').split(',').map(item => item.trim()).filter(Boolean);
       select(await write<Project>(projectPath(project.id), { name: value(form, 'name'), environments }, 'PATCH'));
     }}>
-      <label>Project name<input name="name" defaultValue={project.name} required maxLength={90} /></label>
-      <label>Environments<input name="environments" defaultValue={project.environments.join(', ')} required /><small>Enter comma-separated environment identifiers.</small></label>
+      <label>Project name<input name="name" defaultValue={project.name} readOnly={!canManage} required maxLength={90} /></label>
+      <label>Environments<input name="environments" defaultValue={project.environments.join(', ')} readOnly={!canManage} required />{canManage && <small>Enter comma-separated environment identifiers.</small>}</label>
+      {!canManage && <p className="muted">Only workspace owners and administrators can edit project settings.</p>}
     </FormPanel><section className="panel form-panel"><h2>Identity</h2><p className="muted">Project ID</p><code className="wrap-code">{project.id}</code><p className="muted">Workspace ID</p><code className="wrap-code">{project.workspace_id}</code></section></div>}
   </>;
 }
@@ -90,12 +94,12 @@ export function WorkspacePage({ user, project, select, refresh }: { user?: User;
           workspaces.reload();
           refresh();
         }}><label>Name<input name="name" required maxLength={90} placeholder="Observability team" /></label></FormPanel>
-        {workspace && <FormPanel key={workspace.id} title="Workspace settings" submit="Save workspace" onSubmit={async form => {
+        {workspace && <FormPanel key={workspace.id} title="Workspace settings" submit={canManage ? 'Save workspace' : undefined} onSubmit={async form => {
           if (!path) return;
           await write(path, { name: value(form, 'name') }, 'PATCH');
           workspaces.reload();
         }}><label>Active workspace<Select value={workspace.id} onChange={event => setChosen(event.target.value)}>{workspaces.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></label>
-          <label>Workspace name<input name="name" defaultValue={workspace.name} disabled={!canManage} required maxLength={90} /></label><small className="muted">Your role is {workspace.role}.</small>
+          <label>Workspace name<input name="name" defaultValue={workspace.name} readOnly={!canManage} required maxLength={90} /></label><small className="muted">Your role is {workspace.role}.</small>
         </FormPanel>}
       </div>
       {path && <div className="settings-grid top-gap"><section className="panel"><SectionHeading title="Projects" /><ErrorMessage message={projects.error} retry={projects.reload} />{projects.loading && <Loading />}
