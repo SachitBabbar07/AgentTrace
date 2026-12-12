@@ -4,7 +4,7 @@
 
 AgentTrace is a self-hosted observability and evaluation workspace for AI applications. Instrument an application with the Python SDK or send OpenTelemetry spans. Follow a request through retrieval, model calls and tools, then use the captured evidence to explain failures and test changes.
 
-[Try the demo workspace](https://agenttrace-dj33.onrender.com/) · [Product tour](https://agenttrace-dj33.onrender.com/about) · [Live API reference](https://agenttrace-dj33.onrender.com/api/docs) · [GitHub Actions](https://github.com/SachitBabbar07/AgentTrace/actions/workflows/ci.yml)
+[Try the demo workspace](https://agenttrace-dj33.onrender.com/) · [Product tour](https://agenttrace-dj33.onrender.com/about) · [Live API reference](https://agenttrace-dj33.onrender.com/api/docs) · [Portfolio kit](portfolio/README.md) · [GitHub Actions](https://github.com/SachitBabbar07/AgentTrace/actions/workflows/ci.yml)
 
 The hosted demo is open without an account and uses labelled synthetic trace data. Start with a failed trace in **Traces**, use its waterfall to inspect the failed span, and then open **Evaluations** to preview a groundedness check against supplied evidence.
 
@@ -83,10 +83,10 @@ The HTTP benchmark recorded **900 events across 300 traces** with eight concurre
 
 The playground streamed genuine llama.cpp and Qwen inference on a local CPU, captured usage, persisted a comparison, and completed a background experiment. Self-hosted OpenAI-compatible integration was verified live. Cloud adapter tests use controlled responses. [Provider coverage](docs/PROVIDERS.md)
 
-[Deployment and recovery](docs/DEPLOYMENT.md) covers PostgreSQL, migrations, container startup and hosted configuration. [Development status](docs/DEVELOPMENT_STATUS.md) records the verified scope and remaining limitations. [Contributing](CONTRIBUTING.md) covers local changes and review.
+[Deployment and recovery](docs/DEPLOYMENT.md) covers PostgreSQL, migrations, container startup and hosted configuration. [Owner access](docs/OWNER_ACCESS.md) explains invite-only setup. [Development status](docs/DEVELOPMENT_STATUS.md) records the verified scope and remaining limitations. [Releases](https://github.com/SachitBabbar07/AgentTrace/releases) includes verified platform and SDK distributions. [Contributing](CONTRIBUTING.md) covers local changes and review.
 
 ## Portfolio
 
-[Demonstration guide](docs/DEMO.md) · [Interview guide](docs/INTERVIEW_GUIDE.md) · [Resume material](docs/RESUME.md)
+[Portfolio kit and screenshots](portfolio/README.md) · [Resume bullets](portfolio/resume.md) · [Interview Q&A](portfolio/interview-qa.md) · [Architecture and workflow](portfolio/technical-overview.md)
 
 AgentTrace source uses the [MIT license](LICENSE). [Third-party notices](docs/THIRD_PARTY.md)

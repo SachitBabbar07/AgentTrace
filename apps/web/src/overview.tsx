@@ -72,6 +72,10 @@ export function OverviewPage({ project, costOnly = false }: { project: Project; 
       {project.is_demo && <span className="demo-pill"><i /> Synthetic demo</span>}
       <Link className="button primary" to="/guide"><Code2 size={16} /> Connect SDK</Link>
     </>} />
+    {project.is_demo && !costOnly && <section className="demo-start" aria-label="Start exploring AgentTrace">
+      <div><h2>Debug an agent run from request to response</h2><p>Explore synthetic support runs, see where a model call failed, and check answers against reference evidence.</p></div>
+      <div className="demo-start-actions"><Link className="text-button" to="/about">Product tour</Link><Link className="button" to="/traces?status=error">Inspect failed runs <ArrowRight size={14} /></Link></div>
+    </section>}
     <div className="filter-toolbar">
       <RangeSelect days={days} change={setDays} />
       <Select aria-label="Environment" value={environment} onChange={event => setEnvironment(event.target.value)}>

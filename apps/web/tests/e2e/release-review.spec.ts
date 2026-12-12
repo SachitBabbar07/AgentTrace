@@ -7,6 +7,10 @@ test('closed registration points guests to the public demo', async ({ page }) =>
   await expect(page.getByRole('button', { name: 'Create account' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Open demo workspace' }).click();
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'API keys', exact: true }).click();
+  await page.getByRole('link', { name: 'Open workspaces' }).click();
+  await expect(page.getByRole('link', { name: 'Sign in to manage workspaces' })).toHaveAttribute('href', '/login');
+  await expect(page.getByRole('link', { name: 'Create an account' })).toHaveCount(0);
 });
 
 test('the public workspace loads without a failed session request or console error', async ({ page }) => {
@@ -21,6 +25,49 @@ test('the public workspace loads without a failed session request or console err
   expect(response.headers()['cache-control']).toContain('no-store');
   await expect(page.getByRole('heading', { name: 'Recent traces' })).toBeVisible();
   expect(failures).toEqual([]);
+});
+
+test('the overview gives visitors a retry when its hosting gateway is unavailable', async ({ page }) => {
+  let unavailable = true;
+  await page.route(/\/api\/projects\/demo\/overview\?/, route => unavailable ? route.fulfill({ status: 502, body: 'Bad Gateway' }) : route.continue());
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('AgentTrace is temporarily unavailable');
+  unavailable = false;
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Recent traces' })).toBeVisible();
+});
+
+test('visitors can follow a real demo trace and discover the documentation on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.getByText('Synthetic demo', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Product tour' }).click();
+  await expect(page.getByText('No account or API key required.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'GitHub', exact: true })).toHaveAttribute('href', 'https://github.com/SachitBabbar07/AgentTrace');
+  await page.getByRole('link', { name: 'Inspect a failed run' }).click();
+  await expect(page.getByRole('heading', { name: 'Trace explorer' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Status', exact: true })).toHaveValue('error');
+  await page.locator('.trace-link').first().click();
+  await expect(page.getByRole('heading', { name: 'Span inspector' })).toBeVisible();
+  const timeline = page.getByRole('region', { name: 'Trace timeline' });
+  expect(await timeline.evaluate(element => element.scrollWidth)).toBe(await timeline.evaluate(element => element.clientWidth));
+  await timeline.getByRole('button', { name: 'Generate answer', exact: true }).click();
+  await page.getByRole('button', { name: 'error', exact: true }).click();
+  await expect(page.locator('.inspector-content')).toContainText('ProviderTimeout');
+  await page.getByRole('link', { name: 'Documentation' }).click();
+  await expect(page.getByRole('link', { name: 'Full SDK guide' })).toHaveAttribute('href', /github\.com\/SachitBabbar07\/AgentTrace\/blob\/main\/docs\/SDK\.md$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test('the tour opens a synthetic evaluation example with inspectable evidence', async ({ page }) => {
+  await page.goto('/about');
+  await page.getByRole('link', { name: 'Try an evaluation' }).click();
+  await expect(page.getByRole('textbox', { name: 'Output' })).toHaveValue(/accepted for 45 days/);
+  await expect(page.getByRole('textbox', { name: 'Reference context' })).toHaveValue(/accepted for 30 days/);
+  await page.getByRole('button', { name: 'Run preview' }).click();
+  await expect(page.locator('.claim-list')).toContainText(/supported/i);
+  await expect(page.locator('.claim-list')).toContainText(/contradicted/i);
+  await expect(page.locator('.claim-list')).toContainText(/unverified/i);
 });
 
 test('mobile navigation holds keyboard focus and restores it when dismissed', async ({ page }) => {

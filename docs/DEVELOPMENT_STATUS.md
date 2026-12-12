@@ -4,7 +4,7 @@
 
 | Feature | Evidence |
 | --- | --- |
-| Auth, permissions and scoped keys | Account registration, sign-in, credential recovery and session revocation, workspace/project creation, viewer restrictions, key rotation and rejection of cross-workspace access. |
+| Auth, permissions and scoped keys | Invite-only owner setup with public signup closed on the hosted app. Tests cover sign-in, credential recovery and session revocation, workspace/project creation, viewer restrictions, key rotation and rejection of cross-workspace access. |
 | Python SDK and ingestion | Built and import-checked source and wheel distributions. Batched SDK requests, retry stability, async and nested context, masking, queue overflow and opt-in capture. Two genuine offline RAG and multi-agent runs yielded two persisted traces and 13 spans. |
 | Local and PostgreSQL persistence | SQLite and PostgreSQL API tests, replays, delayed and partial updates, and HTTP OTLP in JSON and Protobuf. Alembic applied and the schema drift check passed on both backends. |
 | Workspace | Production Vite build, responsive overview and trace exploration, filters, cost and evaluation metrics, and browser verification at desktop, tablet and mobile widths. Screenshots come from the running application. |
@@ -23,7 +23,7 @@
 
 ## Measured results
 
-- Backend suite has 46 passing tests and 84% line coverage. PostgreSQL cross-check has 10 passing tests. The SDK and examples have 14 passing tests with 87% SDK line coverage. The frontend has 7 unit tests and 10 Playwright browser checks. Ruff and the TypeScript production build passed.
+- The backend suite passed 53 tests with 84% line coverage. PostgreSQL verifies the API flows and migrations. The SDK and examples passed 14 tests. The frontend has 7 unit tests and 14 Playwright browser tests. Ruff and the TypeScript production build passed.
 - The local HTTP benchmark persisted 900 events in 30 batches under 8-way concurrency. The [complete timings](../benchmarks/RESULTS.md) include both storage backends, ingest tail latency and query measurements.
 - Groundedness v1.1.0 agreed with 22/28 frozen held-out synthetic labels, compared with 16/28 for v1.0.0. The benchmark used zero provider calls. [Methods and abstentions](EVALUATION.md)
 

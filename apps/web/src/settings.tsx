@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ArrowRight, KeyRound, Settings2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { projectPath, useApi, write } from './api';
@@ -9,8 +9,8 @@ interface Key { id: string; name: string; prefix: string; created_at: string; re
 interface Member { id?: string; user_id?: string; email: string; name?: string; role: string }
 const value = (form: FormData, field: string) => String(form.get(field) ?? '');
 
-export function DemoReadOnly({ children = 'Create a private workspace to manage its configuration.' }: { children?: string }) {
-  return <section className="panel"><Empty title="Demo workspace is read-only" action={<Link className="button primary" to="/register">Create an account <ArrowRight size={15} /></Link>}>{children}</Empty></section>;
+export function DemoReadOnly({ children = 'Open a private workspace to manage its configuration.', title = 'Demo workspace is read-only', action }: { children?: string; title?: string; action?: ReactNode }) {
+  return <section className="panel"><Empty title={title} action={action ?? <Link className="button primary" to="/workspace">Open workspaces <ArrowRight size={15} /></Link>}>{children}</Empty></section>;
 }
 
 export function KeysPage({ project }: { project: Project }) {
@@ -77,6 +77,7 @@ export function ProjectSettings({ project, select }: { project: Project; select:
 }
 
 export function WorkspacePage({ user, project, select, refresh }: { user?: User; project: Project; select: (project: Project) => void; refresh: () => void }) {
+  const capabilities = useApi<{ registration_enabled: boolean }>(user ? undefined : '/auth/capabilities');
   const workspaces = useApi<Workspace[]>(user ? '/workspaces' : undefined);
   const [chosen, setChosen] = useState('');
   const workspace = workspaces.data?.find(item => item.id === chosen) ?? workspaces.data?.find(item => item.id === project.workspace_id) ?? workspaces.data?.[0];
@@ -85,7 +86,9 @@ export function WorkspacePage({ user, project, select, refresh }: { user?: User;
   const canManage = workspace?.role === 'owner' || workspace?.role === 'admin';
   const members = useApi<Member[]>(path && canManage ? path + '/members' : undefined);
   return <><PageHeading title="Workspaces" description="Organize projects and control who can access them." />
-    {!user ? <DemoReadOnly /> : <>
+    {!user ? <DemoReadOnly title="Private workspaces" action={capabilities.data?.registration_enabled
+      ? <Link className="button primary" to="/register">Create an account <ArrowRight size={15} /></Link>
+      : <Link className="button primary" to="/login">Sign in to manage workspaces <ArrowRight size={15} /></Link>}>Use an account to create workspaces, manage projects, and issue API keys.</DemoReadOnly> : <>
       <ErrorMessage message={workspaces.error} retry={workspaces.reload} />{workspaces.loading && <Loading />}
       <div className="form-grid">
         <FormPanel title="New workspace" submit="Create workspace" onSubmit={async form => {

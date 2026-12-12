@@ -8,6 +8,7 @@ import { projectPath, request, useApi } from './api';
 import { DatasetsPage, PromptsPage } from './catalog';
 import { ErrorMessage, Loading } from './components';
 import { AlertsPage, SecurityPage } from './operations';
+import { OwnerSetupPage } from './owner-setup';
 import { OverviewPage } from './overview';
 import { AuthPage, Guide, Landing, ProfilePage } from './public';
 import { EvaluationsPage, ExperimentsPage, PlaygroundPage } from './quality';
@@ -29,7 +30,7 @@ function rememberProject(id: string) {
   try { window.sessionStorage.setItem('agenttrace-project', id); } catch { /* The selected project remains in memory. */ }
 }
 
-const publicTitles: Record<string, string> = { '/about': 'AgentTrace · AI Observability', '/guide': 'SDK quickstart · AgentTrace', '/login': 'Sign in · AgentTrace', '/register': 'Create an account · AgentTrace' };
+const publicTitles: Record<string, string> = { '/about': 'AgentTrace · AI Observability', '/guide': 'SDK quickstart · AgentTrace', '/login': 'Sign in · AgentTrace', '/register': 'Create an account · AgentTrace', '/setup': 'Owner setup · AgentTrace' };
 
 function App() {
   const location = useLocation();
@@ -84,10 +85,11 @@ function App() {
 
   const isPublic = Object.hasOwn(publicTitles, location.pathname);
   if (isPublic) return <Routes>
-    <Route path="/about" element={<Landing />} />
-    <Route path="/guide" element={<Guide />} />
+    <Route path="/about" element={<Landing openDemo={() => select(demoProject)} />} />
+    <Route path="/guide" element={<Guide openDemo={() => select(demoProject)} />} />
     <Route path="/login" element={user ? <Navigate replace to="/workspace" /> : <AuthPage key="login" setUser={updateIdentity} />} />
     <Route path="/register" element={user ? <Navigate replace to="/workspace" /> : <AuthPage key="register" register setUser={updateIdentity} />} />
+    <Route path="/setup" element={user ? <Navigate replace to="/workspace" /> : <OwnerSetupPage onSetup={({ user: owner, project: ownedProject }) => { updateIdentity(owner); select(ownedProject); }} />} />
   </Routes>;
   const active = project ? { ...project, role: workspaceAccess.data?.find(item => item.id === project.workspace_id)?.role } : demoProject;
   const checkingAccess = project && !project.is_demo && workspaceAccess.loading;

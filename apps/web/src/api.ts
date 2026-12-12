@@ -13,14 +13,20 @@ async function openRequest(path: string, options: RequestInit, accept = 'applica
   const headers = new Headers(options.headers);
   if (options.body) headers.set('Content-Type', 'application/json');
   headers.set('Accept', accept);
-  const response = await fetch('/api' + path, { ...options, headers, credentials: 'same-origin' });
+  const response = await fetch('/api' + path, { ...options, headers, credentials: 'same-origin' }).catch((error: unknown) => {
+    if (error instanceof TypeError) throw new ApiError('Could not reach AgentTrace. Check your connection and try again.', 0);
+    throw error;
+  });
   if (!response.ok) {
     const data: { detail?: unknown; error?: { message?: string } } = await response.json().catch(() => ({}));
     const validation = Array.isArray(data.detail)
       ? data.detail.map(item => item.loc?.slice(1).join('.') + ' ' + item.msg).join(' · ')
       : undefined;
     const message = validation || (typeof data.detail === 'string' ? data.detail : data.error?.message);
-    throw new ApiError(message || 'Request failed (' + response.status + ').', response.status);
+    const fallback = [502, 503, 504].includes(response.status)
+      ? 'AgentTrace is temporarily unavailable. Try again in a moment.'
+      : 'Request failed (' + response.status + ').';
+    throw new ApiError(message || fallback, response.status);
   }
   return response;
 }

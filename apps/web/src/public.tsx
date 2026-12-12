@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { Activity, ArrowRight, BookOpen, Code2, FlaskConical, Workflow } from 'lucide-react';
+import { Activity, ArrowRight, BookOpen, Code2, FlaskConical, Github, Workflow } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApi, write } from './api';
 import { CopyButton, ErrorMessage, FormPanel, Mark, PageHeading, SectionHeading } from './components';
 import type { User } from './trace-model';
+
+const projectRepository = 'https://github.com/SachitBabbar07/AgentTrace';
 
 const pythonExample = (origin: string) => [
   'import os',
@@ -22,35 +24,46 @@ const pythonExample = (origin: string) => [
   'client.close()',
 ].join('\n');
 
-function PublicTopbar() {
-  return <header className="public-topbar"><Link className="brand" to="/about"><Mark /> AgentTrace</Link><nav aria-label="Product"><Link className="public-docs" to="/guide" aria-label="Documentation"><BookOpen size={15} /><span>Documentation</span></Link><Link to="/login">Sign in</Link><Link className="button primary" to="/">Open demo <ArrowRight size={15} /></Link></nav></header>;
+export function PublicTopbar({ openDemo }: { openDemo?: () => void }) {
+  return <header className="public-topbar">
+    <Link className="brand" to="/about"><Mark /> AgentTrace</Link>
+    <nav aria-label="Product">
+      <Link className="public-resource" to="/guide" aria-label="Documentation"><BookOpen size={15} /><span>Documentation</span></Link>
+      <a className="public-resource" href={projectRepository} aria-label="GitHub"><Github size={15} /><span>GitHub</span></a>
+      <Link to="/login">Sign in</Link>
+      <Link className="button primary" to="/" onClick={openDemo}>Open demo</Link>
+    </nav>
+  </header>;
 }
 
-export function Landing() {
-  return <div className="public-layout"><PublicTopbar /><main className="marketing-content">
+export function Landing({ openDemo }: { openDemo?: () => void }) {
+  return <div className="public-layout"><a className="skip-link" href="#main-content">Skip to content</a><PublicTopbar openDemo={openDemo} /><main className="marketing-content" id="main-content" tabIndex={-1}>
     <section className="marketing-hero">
       <div><span className="marketing-label"><Workflow size={15} /> AI observability & evaluation</span>
       <h1>Follow every step of your agent’s execution.</h1>
-      <p>Trace model calls, retrieval, and tools together. Inspect the evidence behind a run, understand its cost, and check the response against reference context.</p>
-      <div className="hero-actions"><Link className="button primary" to="/">Explore the workspace <ArrowRight size={16} /></Link><Link className="button" to="/guide">Read the quickstart</Link></div></div>
+      <p>Find which step caused an agent to fail, how long it took, and whether its answer is supported by the evidence it retrieved.</p>
+      <div className="hero-actions"><Link className="button primary" to="/" onClick={openDemo}>Explore the demo <ArrowRight size={16} /></Link><Link className="button" to="/guide">Read the quickstart</Link></div>
+      <p className="hero-demo-note">Synthetic support-agent data. No account or API key required.</p></div>
       <div className="hero-diagram" aria-label="How AgentTrace collects and presents telemetry">
         <div className="diagram-head"><span><i /> Trace lifecycle</span><span>Python · OTLP</span></div>
         <div className="diagram-row"><span><Code2 size={16} /></span><div><strong>Instrument the application</strong><small>Model calls, retrieval, and tool activity</small></div></div>
-        <div className="diagram-row"><span><Workflow size={16} /></span><div><strong>Record a trace</strong><small>Nested spans, durations, and token usage</small></div></div>
-        <div className="diagram-row"><span><Activity size={16} /></span><div><strong>Inspect the execution</strong><small>Waterfall, payloads, and estimated costs</small></div></div>
+        <div className="diagram-row"><span><Workflow size={16} /></span><div><strong>Trace one request</strong><small>Follow the run from input to output</small></div></div>
+        <div className="diagram-row"><span><Activity size={16} /></span><div><strong>Inspect individual spans</strong><small>See each step’s timing, payload, and cost</small></div></div>
         <div className="diagram-row"><span><FlaskConical size={16} /></span><div><strong>Evaluate the response</strong><small>Scores linked to reference evidence</small></div></div>
       </div>
     </section>
-    <section className="marketing-features"><article><Workflow size={20} /><h2>See the whole execution</h2><p>Follow nested and concurrent spans. Diagnose failures with a timing waterfall and trace-scoped debugging evidence.</p><Link to="/traces">Explore traces <ArrowRight size={15} /></Link></article>
-      <article><Activity size={20} /><h2>Understand usage</h2><p>Compare latency, model usage, and estimated spend using recorded telemetry. Missing usage stays visible as unknown.</p><Link to="/cost">Explore usage <ArrowRight size={15} /></Link></article>
-      <article><FlaskConical size={20} /><h2>Check response quality</h2><p>Evaluate outputs against your reference data and examine the excerpts behind groundedness classifications.</p><Link to="/evaluations">Explore evaluations <ArrowRight size={15} /></Link></article></section>
+    <section className="marketing-features" aria-label="Demo walkthrough">
+      <article><Workflow size={20} /><h2>Debug a provider timeout</h2><p>Open a failed support run, select Generate answer, and inspect the error recorded for that step.</p><Link to="/traces?status=error" onClick={openDemo}>Inspect a failed run <ArrowRight size={15} /></Link></article>
+      <article><Activity size={20} /><h2>Track usage and spend</h2><p>Compare model usage over time and see which runs account for the highest estimated costs.</p><Link to="/cost" onClick={openDemo}>Explore usage <ArrowRight size={15} /></Link></article>
+      <article><FlaskConical size={20} /><h2>Check a refund answer</h2><p>Compare a sample response with a policy excerpt to see which claims are supported, contradicted, or unverified.</p><Link to="/evaluations?example=groundedness" onClick={openDemo}>Try an evaluation <ArrowRight size={15} /></Link></article>
+    </section>
   </main></div>;
 }
 
-export function Guide() {
+export function Guide({ openDemo }: { openDemo?: () => void }) {
   const quickstart = pythonExample(window.location.origin);
-  return <div className="public-layout"><PublicTopbar /><main className="guide-content">
-    <PageHeading title="Connect your application" description="Send your first trace with the Python SDK or an OpenTelemetry exporter." actions={<a className="button" href="/api/docs" target="_blank" rel="noreferrer"><BookOpen size={15} /> API reference</a>} />
+  return <div className="public-layout"><a className="skip-link" href="#main-content">Skip to content</a><PublicTopbar openDemo={openDemo} /><main className="guide-content" id="main-content" tabIndex={-1}>
+    <PageHeading title="Connect your application" description="Send your first trace with the Python SDK or an OpenTelemetry exporter." actions={<><a className="button" href={projectRepository + '/blob/main/docs/SDK.md'}><Github size={15} /> Full SDK guide</a><a className="button" href="/api/docs" target="_blank" rel="noreferrer"><BookOpen size={15} /> API reference</a></>} />
     <div className="guide-layout"><nav className="guide-nav" aria-label="On this page"><a href="#install">Install the SDK</a><a href="#configure">Configure credentials</a><a href="#trace">Send a trace</a><a href="#otel">OpenTelemetry</a></nav>
       <div className="guide-articles">
         <section className="panel guide-section" id="install"><SectionHeading title="Install the Python SDK" /><p>From the AgentTrace repository root, install the SDK into your Python environment.</p><pre className="code-block">pip install ./packages/python-sdk</pre></section>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Download, FlaskConical, Play, RefreshCw } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { projectPath, stream, useApi, write } from './api';
@@ -15,6 +15,10 @@ const metrics = [
   ['judge', 'Model judge'],
 ];
 const metricTitle = (value: string) => metrics.find(([id]) => id === value)?.[1] ?? value;
+const demoGroundedness = {
+  output: 'Refunds are issued to the original payment method. Standard returns are accepted for 45 days. Gifts are eligible for store credit.',
+  context: 'Refunds are issued to the original payment method.\nStandard returns are accepted for 30 days.',
+};
 export const get = (form: FormData, field: string) => String(form.get(field) ?? '');
 export const lines = (value: string) => value.split('\n').map(line => line.trim()).filter(Boolean);
 export interface Dataset { id: string; name: string; version: number; item_count: number; description?: string; created_at: string }
@@ -62,25 +66,17 @@ export function EvaluationsPage({ project }: { project: Project }) {
   const preview = !canWriteProject(project);
   const [params] = useSearchParams();
   const traceId = params.get('trace_id') ?? '';
+  const example = project.is_demo && !traceId && params.get('example') === 'groundedness' ? demoGroundedness : undefined;
   const [metric, setMetric] = useState('groundedness');
   const [result, setResult] = useState<Evaluation>();
+  const focusedResult = useRef<HTMLDivElement>(null);
   const [judgeProvider, setJudgeProvider] = useState('openai');
   const providers = useApi<Provider[]>(!preview && metric === 'judge' ? projectPath(project.id, '/playground/providers') : undefined);
   const evaluations = useApi<Evaluation[]>(projectPath(project.id, '/evaluations', { trace_id: traceId }), 20_000);
+  useEffect(() => { if (result) focusedResult.current?.focus(); }, [result]);
   return <><PageHeading title="Evaluations" description="Run a quality check and inspect the evidence behind its score." actions={traceId && <Link className="button" to={'/traces/' + encodeURIComponent(traceId)}>Back to trace <ArrowRight size={15} /></Link>} />
-    {preview && <div className="notice"><FlaskConical size={16} /> Local previews are available without saving an evaluation.</div>}
-    <div className="settings-grid">
-      <div className="stack">
-        {result && <EvaluationDetail item={result} />}
-        <section className="panel">
-          <SectionHeading title={traceId ? 'Trace evaluations' : 'Evaluation history'} />
-          <ErrorMessage message={evaluations.error} retry={evaluations.reload} />{evaluations.loading && <Loading />}
-          {evaluations.data?.length ? <div className="table-scroll"><table className="data-table">
-            <thead><tr><th>Evaluator</th><th>Status</th><th className="right">Score</th><th>Run at <small>UTC</small></th></tr></thead>
-            <tbody>{evaluations.data.map((item, index) => <tr key={item.id ?? index}><td><button className="text-button" onClick={() => setResult(item)}>{metricTitle(item.metric)} <ArrowRight size={14} /></button></td><td><Status status={item.status} /></td><td className="mono right">{formatPercent(item.score)}</td><td>{item.created_at ? showDate(item.created_at) : '—'}</td></tr>)}</tbody>
-          </table></div> : evaluations.data && <Empty title="No evaluation runs">Run a quality check to inspect a result.</Empty>}
-        </section>
-      </div>
+    {preview && <div className="notice"><FlaskConical size={16} /><span>{example ? 'This synthetic refund example uses an offline evaluator. Run the preview to see the evidence behind each claim.' : 'Offline previews are available without saving an evaluation.'}</span></div>}
+    <div className="settings-grid evaluation-grid">
       <FormPanel title={preview ? 'Preview evaluation' : 'Run evaluation'} submit={preview ? 'Run preview' : 'Run evaluation'} success="Evaluation returned." onSubmit={async form => {
         const criteria = get(form, 'criterion');
         const rawSchema = get(form, 'schema');
@@ -95,8 +91,8 @@ export function EvaluationsPage({ project }: { project: Project }) {
         if (!preview) evaluations.reload();
       }}>
         <label>Evaluator<Select value={metric} onChange={event => setMetric(event.target.value)}>{metrics.filter(([id]) => !preview || !['human', 'judge'].includes(id)).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Select></label>
-        {metric !== 'human' && <label>Output<textarea name="output" rows={3} required={!traceId} placeholder={traceId ? 'Use captured trace output' : 'Paste a model response'} /></label>}
-        {metric === 'groundedness' && <label>Reference context<textarea name="context" rows={4} placeholder="Add one evidence excerpt per line" /></label>}
+        {metric !== 'human' && <label>Output<textarea name="output" rows={3} defaultValue={example?.output} required={!traceId} placeholder={traceId ? 'Use captured trace output' : 'Paste a model response'} /></label>}
+        {metric === 'groundedness' && <label>Reference context<textarea name="context" rows={4} defaultValue={example?.context} placeholder="Add one evidence excerpt per line" /></label>}
         {['exact_match', 'similarity', 'contains'].includes(metric) && <label>Reference<textarea name="reference" rows={3} required /></label>}
         {metric === 'json_schema' && <label>Expected JSON schema<textarea name="schema" rows={4} spellCheck={false} required /></label>}
         {metric === 'human' && <label>Score (0 to 1)<input type="number" step="0.01" min="0" max="1" name="score" required /></label>}
@@ -104,6 +100,17 @@ export function EvaluationsPage({ project }: { project: Project }) {
         {metric === 'judge' && <><label>Judge provider<Select value={judgeProvider} onChange={event => setJudgeProvider(event.target.value)}><option value="">Select a provider</option>{providers.data?.filter(item => item.id !== 'local').map(item => <option key={item.id}>{item.id}</option>)}</Select></label>
           <label>Judge model<Select name="model" required>{providers.data?.find(item => item.id === judgeProvider)?.models.map(model => <option key={model}>{model}</option>)}</Select></label><label className="check-field"><input type="checkbox" name="consent" required /> Allow this evaluation to send the provided content to the configured model provider.</label></>}
       </FormPanel>
+      <div className="stack">
+        {result && <div ref={focusedResult} tabIndex={-1} role="region" aria-label="Evaluation result"><EvaluationDetail item={result} /></div>}
+        <section className="panel">
+          <SectionHeading title={traceId ? 'Trace evaluations' : 'Evaluation history'} />
+          <ErrorMessage message={evaluations.error} retry={evaluations.reload} />{evaluations.loading && <Loading />}
+          {evaluations.data?.length ? <div className="table-scroll"><table className="data-table">
+            <thead><tr><th>Evaluator</th><th>Status</th><th className="right">Score</th><th>Run at <small>UTC</small></th></tr></thead>
+            <tbody>{evaluations.data.map((item, index) => <tr key={item.id ?? index}><td><button className="text-button" onClick={() => setResult(item)}>{metricTitle(item.metric)} <ArrowRight size={14} /></button></td><td><Status status={item.status} /></td><td className="mono right">{formatPercent(item.score)}</td><td>{item.created_at ? showDate(item.created_at) : '—'}</td></tr>)}</tbody>
+          </table></div> : evaluations.data && <Empty title="No evaluation runs">Run a quality check to inspect a result.</Empty>}
+        </section>
+      </div>
     </div>
   </>;
 }

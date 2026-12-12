@@ -89,7 +89,7 @@ function ProjectPicker({ project, user, select }: { project: Project; user?: Use
     <div className="popover project-menu">
       <button className="project-option" onClick={() => { select(demoProject); setOpen(false); }}><SquareTerminal size={15} /> Support Copilot demo</button>
       {workspaces.data?.map(workspace => <ProjectOptions key={workspace.id} workspace={workspace} select={chosen => { select(chosen); setOpen(false); }} />)}
-      <Link className="project-option" to={user ? '/workspace' : '/register'} onClick={() => setOpen(false)}><Plus size={15} /> {user ? 'Manage workspaces' : 'Create workspace'}</Link>
+      <Link className="project-option" to="/workspace" onClick={() => setOpen(false)}><Plus size={15} /> {user ? 'Manage workspaces' : 'Open workspaces'}</Link>
     </div>
   </details>;
 }

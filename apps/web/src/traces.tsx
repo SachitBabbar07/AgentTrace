@@ -113,7 +113,7 @@ function TraceExecution({ detail, project }: { detail: TraceDetail; project: Pro
       <section className="panel waterfall-panel">
         <SectionHeading title="Execution" description="Select a span to inspect its evidence" actions={<div className="segments" aria-label="Trace visualization"><button aria-pressed={view === 'waterfall'} onClick={() => setView('waterfall')}><Clock3 size={14} /> Timeline</button><button aria-pressed={view === 'tree'} onClick={() => setView('tree')}><GitBranch size={14} /> Tree</button></div>} />
         {!rows.length && <Empty title="No spans recorded">Execution steps appear once received.</Empty>}
-        {rows.length > 0 && <div className={'waterfall ' + (view === 'tree' ? 'tree-only' : '')}>
+        {rows.length > 0 && <div className={'waterfall ' + (view === 'tree' ? 'tree-only' : '')} role="region" aria-label={view === 'waterfall' ? 'Trace timeline' : 'Trace span tree'}>
           <div className="waterfall-label"><span>Span name</span>{view === 'waterfall' && <div className="waterfall-ruler" aria-label="Elapsed time">{[0, 1, 2, 3, 4].map(mark => <span key={mark}>{formatDuration(elapsed * mark / 4)}</span>)}</div>}<span>Duration</span></div>
           {rows.map(({ span, depth, hasChildren }) => {
             const timing = spanTiming(span, start, elapsed);
