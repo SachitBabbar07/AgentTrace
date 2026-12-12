@@ -9,9 +9,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
+from sqlalchemy.exc import TimeoutError as DatabasePoolTimeout
 from starlette.staticfiles import StaticFiles
 
-from . import auth, ingest, observability, otlp, workspace
+from . import auth, ingest, observability, onboarding, otlp, workspace
 from .access import RateLimiter
 from .db import database_url as default_url
 from .db import open_database, open_session_factory
@@ -165,6 +166,7 @@ def create_app(
     app.add_middleware(RequestGuard)
     for router in [
         auth.router,
+        onboarding.router,
         workspace.router,
         ingest.router,
         observability.router,
@@ -182,7 +184,8 @@ def create_app(
         return JSONResponse({"detail": safe}, status_code=422)
 
     @app.exception_handler(OperationalError)
-    async def database_unavailable(request: Request, _error: OperationalError):
+    @app.exception_handler(DatabasePoolTimeout)
+    async def database_unavailable(request: Request, _error: OperationalError | DatabasePoolTimeout):
         log.warning("database_unavailable path=%s", request.url.path)
         return JSONResponse(
             {"detail": "Database temporarily unavailable"}, status_code=503, headers={"Retry-After": "2"}

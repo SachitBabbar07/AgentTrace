@@ -34,6 +34,12 @@ class LoginSession(Base):
     expires_at: Mapped[float] = mapped_column(Float, index=True)
 
 
+class OwnerInvite(Base):
+    __tablename__ = "owner_invites"
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[float] = mapped_column(Float)
+
+
 class Workspace(Base):
     __tablename__ = "workspaces"
     id: Mapped[str] = mapped_column(String(32), primary_key=True)

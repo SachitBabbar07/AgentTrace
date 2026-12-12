@@ -1,10 +1,15 @@
 import os
+import secrets
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from time import time
 from uuid import uuid4
 
 import pytest
+from agenttrace_api.access import digest
 from agenttrace_api.main import create_app
 from agenttrace_api.manage import reset_password
+from agenttrace_api.models import OwnerInvite
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
@@ -48,6 +53,70 @@ def project(client, email="dev@example.com"):
     item = client.post(f"/api/workspaces/{workspace}/projects", json={"name": "Support"}).json()
     key = client.post(f"/api/projects/{item['id']}/keys", json={"name": "SDK"}).json()
     return item["id"], key
+
+
+def issue_owner_code(client, expires_at=None):
+    token = secrets.token_urlsafe(32)
+    with client.app.state.session_factory() as db:
+        db.add(OwnerInvite(digest=digest(token), expires_at=expires_at or time() + 1800))
+        db.commit()
+    return token
+
+
+def test_invited_owner_gets_private_workspace_with_registration_closed(client, monkeypatch):
+    client.app.state.allow_registration = False
+    monkeypatch.setattr(client.app.state, "secure_cookies", True)
+    code = issue_owner_code(client)
+    credentials = {"email": "invited@example.com", "password": "a-strong-test-password"}
+    assert client.post("/api/auth/register", json=credentials).status_code == 403
+    with TestClient(client.app, base_url="https://testserver") as owner:
+        response = owner.post("/api/auth/owner-setup", json=credentials | {"code": code})
+        assert response.status_code == 201, response.text
+        assert (
+            "Secure" in response.headers["set-cookie"] and "HttpOnly" in response.headers["set-cookie"]
+        )
+        assert code not in response.text
+        project = response.json()["project"]
+        assert project["is_demo"] is False
+        assert owner.get("/api/workspaces").json()[0]["role"] == "owner"
+        assert owner.post(f"/api/projects/{project['id']}/keys", json={"name": "SDK"}).status_code == 201
+        assert owner.post("/api/auth/logout").status_code == 204
+        assert owner.post("/api/auth/login", json=credentials).status_code == 200
+        assert owner.get(f"/api/projects/{project['id']}").status_code == 200
+    assert client.get(f"/api/projects/{project['id']}").status_code == 401
+    with client.app.state.session_factory() as db:
+        assert db.get(OwnerInvite, digest(code)) is None
+    assert client.post("/api/auth/owner-setup", json=credentials | {"code": code}).status_code == 403
+
+
+def test_owner_code_expires_and_duplicate_email_leaves_valid_code_usable(client):
+    credentials = {"email": "existing@example.com", "password": "a-strong-test-password"}
+    assert client.post("/api/auth/register", json=credentials).status_code == 201
+    expired = issue_owner_code(client, time() - 1)
+    assert client.post("/api/auth/owner-setup", json=credentials | {"code": expired}).status_code == 403
+    code = issue_owner_code(client)
+    assert client.post("/api/auth/owner-setup", json=credentials | {"code": code}).status_code == 409
+    updated = credentials | {"code": code, "email": "another@example.com"}
+    assert client.post("/api/auth/owner-setup", json=updated).status_code == 201
+
+
+def test_concurrent_owner_claims_use_code_once(client):
+    code = issue_owner_code(client)
+
+    def redeem(email):
+        attempt = TestClient(client.app)
+        try:
+            response = attempt.post(
+                "/api/auth/owner-setup",
+                json={"email": email, "password": "a-strong-test-password", "code": code},
+            )
+            return response.status_code
+        finally:
+            attempt.close()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        status_codes = list(executor.map(redeem, ("first@example.com", "second@example.com")))
+    assert sorted(status_codes) == [201, 403]
 
 
 def event(event_id="evt-one", **changes):

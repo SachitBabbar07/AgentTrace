@@ -3,6 +3,7 @@ from pathlib import Path
 
 from fastapi import Request
 from sqlalchemy import create_engine, event
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -24,6 +25,10 @@ def open_database(url: str):
         options["connect_args"] = {"check_same_thread": False, "timeout": 15}
         if url in {"sqlite://", "sqlite:///:memory:"}:
             options["poolclass"] = StaticPool
+    elif url.startswith("postgresql"):
+        options["pool_timeout"] = 4
+        if "connect_timeout" not in make_url(url).query and not os.getenv("PGCONNECT_TIMEOUT"):
+            options["connect_args"] = {"connect_timeout": 4}
     engine = create_engine(url, **options)
     if engine.dialect.name == "sqlite":
 
